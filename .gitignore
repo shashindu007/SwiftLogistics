@@ -1,0 +1,21 @@
+# Build files
+target/
+node_modules/
+dist/
+*.log
+
+# Settings and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+
+# Editor and system files
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db

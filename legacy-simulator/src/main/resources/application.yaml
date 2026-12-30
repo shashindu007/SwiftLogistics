@@ -1,0 +1,6 @@
+spring:
+  application:
+    name: legacy-simulator
+
+server:
+  port: 8082
