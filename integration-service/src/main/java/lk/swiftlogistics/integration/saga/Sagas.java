@@ -1,5 +1,6 @@
 package lk.swiftlogistics.integration.saga;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -19,6 +20,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class Sagas {
 
     private static final Logger log = LoggerFactory.getLogger(Sagas.class);
+    /** Longer than any step can take. After a crash, another copy of the service continues after this time. */
+    private static final Duration RESERVATION = Duration.ofSeconds(30);
 
     /** The data of the event saga.step.changed. */
     private record StepChanged(String orderNumber, String step, String status, String reference) {
@@ -59,9 +62,13 @@ public class Sagas {
         return sagas.references(order.orderId());
     }
 
-    /** Only the first attempt sends an event. Otherwise a long failure would send thousands of them. */
+    /**
+     * Each step gets a new reservation, so a saga with many slow steps does not lose it in the middle.
+     * Only the first attempt sends an event. Otherwise a long failure would send thousands of them.
+     */
     @Transactional
     void stepStarts(DeliveryOrder order, String step) {
+        sagas.waitFor(order.orderId(), RESERVATION);
         boolean firstAttempt = sagas.startStep(order.orderId(), step).filter(attempt -> attempt == 1).isPresent();
         if (firstAttempt) {
             send("saga.step.changed", order.orderId(), new StepChanged(order.orderNumber(), step, "RUNNING", null));
@@ -77,8 +84,8 @@ public class Sagas {
 
     @Transactional
     void stepFailed(DeliveryOrder order, String step, String error) {
-        sagas.saveError(order.orderId(), step, error);
-        sagas.tryAgainSoon(order.orderId());
+        sagas.saveError(order.orderId(), step, error)
+                .ifPresent(attempts -> sagas.waitFor(order.orderId(), RetryDelay.afterAttempt(attempts)));
     }
 
     @Transactional

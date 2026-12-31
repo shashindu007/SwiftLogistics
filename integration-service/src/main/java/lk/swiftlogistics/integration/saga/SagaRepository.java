@@ -1,5 +1,6 @@
 package lk.swiftlogistics.integration.saga;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -62,9 +63,11 @@ class SagaRepository {
                 .list();
     }
 
-    void tryAgainSoon(UUID orderId) {
-        jdbc.sql("UPDATE saga SET next_attempt_at = now() + interval '5 seconds' WHERE order_id = :orderId")
+    /** Nobody else works on this saga before the time is over. */
+    void waitFor(UUID orderId, Duration time) {
+        jdbc.sql("UPDATE saga SET next_attempt_at = now() + make_interval(secs => :seconds) WHERE order_id = :orderId")
                 .param("orderId", orderId)
+                .param("seconds", time.toMillis() / 1000.0)
                 .update();
     }
 
@@ -120,15 +123,18 @@ class SagaRepository {
                 .update() == 1;
     }
 
-    void saveError(UUID orderId, String step, String error) {
-        jdbc.sql("""
+    /** Returns the number of attempts until now, or nothing when the step is already done. */
+    Optional<Integer> saveError(UUID orderId, String step, String error) {
+        return jdbc.sql("""
                         UPDATE saga_step SET last_error = left(:error, 500)
                         WHERE order_id = :orderId AND step = :step AND status = 'RUNNING'
+                        RETURNING attempts
                         """)
                 .param("orderId", orderId)
                 .param("step", step)
                 .param("error", error)
-                .update();
+                .query(Integer.class)
+                .optional();
     }
 
     /** The finished steps and their references, for example CMS and CMS-5001. */

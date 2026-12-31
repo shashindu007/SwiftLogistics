@@ -135,6 +135,27 @@ class SagaRunnerTest {
         assertThat(eventsOf(order)).hasSize(7);
     }
 
+    /** The number of attempts and the time of the next one are in the database, so a restart does not forget them. */
+    @Test
+    void afterEachFailedAttemptTheNextOneComesLater() {
+        DeliveryOrder order = newOrder();
+        transaction.executeWithoutResult(status -> {
+            repository.insert(order);
+            nextAttempt(order, "now() + interval '1 hour'");
+        });
+
+        for (int seconds : List.of(2, 4, 8, 16)) {
+            sagas.stepStarts(order, "CMS");
+            assertThat(secondsUntilTheNextAttempt(order)).as("reservation").isBetween(25.0, 30.0);
+            sagas.stepFailed(order, "CMS", "ConnectException");
+            assertThat(secondsUntilTheNextAttempt(order)).isBetween(seconds - 1.0, seconds * 1.2);
+        }
+
+        nextAttempt(order, "now()");
+        waitUntilConfirmed(order);
+        assertThat(stepsOf(order)).extracting(Step::attempts).containsExactly(5, 1, 1);
+    }
+
     // ---- more than one copy of the service
 
     @Test
@@ -188,6 +209,11 @@ class SagaRunnerTest {
     private long unsentEventsOf(DeliveryOrder order) {
         return jdbc.sql("SELECT count(*) FROM outbox WHERE order_id = :id AND sent_at IS NULL")
                 .param("id", order.orderId()).query(Long.class).single();
+    }
+
+    private double secondsUntilTheNextAttempt(DeliveryOrder order) {
+        return jdbc.sql("SELECT extract(epoch FROM next_attempt_at - clock_timestamp()) FROM saga WHERE order_id = :id")
+                .param("id", order.orderId()).query(Double.class).single();
     }
 
     private void nextAttempt(DeliveryOrder order, String time) {
