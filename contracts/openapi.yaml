@@ -1,0 +1,300 @@
+openapi: 3.1.0
+info:
+  title: SwiftLogistics order-service
+  version: 1.0.0
+  description: >
+    API for the website. Errors use the application/problem+json format.
+    Login puts a session cookie in the browser, and every other request sends it back.
+servers:
+  - url: http://localhost:8080/api/v1
+security:
+  - session: []
+
+tags:
+  - name: Accounts
+  - name: Orders
+
+paths:
+  /auth/register:
+    post:
+      tags: [Accounts]
+      operationId: register
+      summary: Create a client account
+      description: Always creates a client. Driver accounts are created by an operator.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewAccount' }
+      responses:
+        '201':
+          description: The account was created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/EmailUsed' }
+
+  /auth/login:
+    post:
+      tags: [Accounts]
+      operationId: login
+      summary: Log in
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string }
+                password: { type: string, format: password }
+      responses:
+        '200':
+          description: Logged in
+          headers:
+            Set-Cookie:
+              description: The session, valid for 1 hour. HttpOnly, Secure and SameSite=Strict.
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401':
+          description: Wrong email or password. The answer does not say which one.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503': { $ref: '#/components/responses/NotAvailable' }
+
+  /auth/logout:
+    post:
+      tags: [Accounts]
+      operationId: logout
+      summary: Log out
+      security: []
+      responses:
+        '204': { description: The session cookie was deleted }
+
+  /auth/me:
+    get:
+      tags: [Accounts]
+      operationId: me
+      summary: The logged-in user
+      responses:
+        '200':
+          description: The account
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+
+  /drivers:
+    post:
+      tags: [Accounts]
+      operationId: createDriver
+      summary: Create a driver account (operator only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewAccount' }
+      responses:
+        '201':
+          description: The account was created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '403': { $ref: '#/components/responses/WrongRole' }
+        '409': { $ref: '#/components/responses/EmailUsed' }
+
+  /orders:
+    post:
+      tags: [Orders]
+      operationId: submitOrder
+      summary: Submit an order (client only)
+      description: >
+        The order is saved before the answer is sent. The other systems get it later, in the background.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: >
+            A new random value for each order. When the same request is sent again with the same key,
+            the answer has the same order and no second order is created.
+          schema: { type: string, minLength: 1, maxLength: 100 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewOrder' }
+      responses:
+        '202':
+          description: The order is saved and will not be lost
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '403': { $ref: '#/components/responses/WrongRole' }
+        '422':
+          description: The key was already used for an order with other content
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503': { $ref: '#/components/responses/NotAvailable' }
+    get:
+      tags: [Orders]
+      operationId: listOrders
+      summary: List orders, newest first
+      description: A client sees their own orders. An operator sees all orders.
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        '200':
+          description: One page of orders
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, size, total]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Order' }
+                  page: { type: integer }
+                  size: { type: integer }
+                  total: { type: integer, format: int64, description: Number of orders on all pages }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '403': { $ref: '#/components/responses/WrongRole' }
+
+  /orders/{id}:
+    get:
+      tags: [Orders]
+      operationId: getOrder
+      summary: Details of one order
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The order
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '403': { $ref: '#/components/responses/WrongRole' }
+        '404':
+          description: No such order, or it belongs to another client. The answer is the same.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: session
+
+  responses:
+    BadRequest:
+      description: The input is not valid. "detail" says why, and "errors" lists the wrong fields.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotLoggedIn:
+      description: No session, or it is not valid any more
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    WrongRole:
+      description: This role cannot do this
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    EmailUsed:
+      description: Another account has this email
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotAvailable:
+      description: The database is down. Nothing is promised, so send the same request again later.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    NewAccount:
+      type: object
+      required: [email, name, password]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        password:
+          type: string
+          format: password
+          minLength: 10
+          description: At least 10 characters and at most 72 bytes
+
+    Account:
+      type: object
+      required: [id, email, name, role]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        name: { type: string }
+        role: { type: string, enum: [CLIENT, DRIVER, OPERATOR] }
+
+    NewOrder:
+      type: object
+      required: [product, quantity, weightGrams, recipientName, address, latitude, longitude, priority]
+      properties:
+        product: { type: string, minLength: 1, maxLength: 200 }
+        quantity: { type: integer, minimum: 1, maximum: 1000 }
+        weightGrams: { type: integer, minimum: 1, maximum: 1000000, description: Weight of the whole package }
+        recipientName: { type: string, minLength: 1, maxLength: 100 }
+        address: { type: string, minLength: 1, maxLength: 300 }
+        latitude: { type: number, minimum: -90, maximum: 90 }
+        longitude: { type: number, minimum: -180, maximum: 180 }
+        priority: { type: string, enum: [NORMAL, HIGH] }
+        note: { type: string, maxLength: 500 }
+
+    Order:
+      allOf:
+        - $ref: '#/components/schemas/NewOrder'
+        - type: object
+          required: [id, orderNumber, status, createdAt]
+          properties:
+            id: { type: string, format: uuid }
+            orderNumber: { type: string, examples: [ORD-1042] }
+            status: { type: string, enum: [RECEIVED] }
+            createdAt: { type: string, format: date-time }
+
+    Problem:
+      type: object
+      properties:
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              message: { type: string }

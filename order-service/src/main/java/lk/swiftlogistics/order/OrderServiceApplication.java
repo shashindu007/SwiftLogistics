@@ -10,7 +10,7 @@ public class OrderServiceApplication {
         SpringApplication app = new SpringApplication(OrderServiceApplication.class);
         // Without this check the service starts with a missing password and fails later, at the first query.
         app.addInitializers(context ->
-                context.getEnvironment().setRequiredProperties("ORDERS_DB_PASSWORD"));
+                context.getEnvironment().setRequiredProperties("ORDERS_DB_PASSWORD", "JWT_SECRET"));
         app.run(args);
     }
 }
