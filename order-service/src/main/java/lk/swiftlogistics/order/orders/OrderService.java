@@ -40,6 +40,22 @@ class OrderService {
         return orders.get(usedKey.orderId());
     }
 
+    /** Another client's order gives the same answer as an unknown order. So nobody can find out which orders exist. */
+    Order get(UUID id, UUID userId, boolean isOperator) {
+        return orders.findVisible(id, userId, isOperator)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "There is no such order"));
+    }
+
+    /** The first page has the number 0. */
+    OrderPage list(UUID userId, boolean isOperator, int page, int size) {
+        // long, because a very high page number times the size does not fit into an int.
+        long offset = (long) page * size;
+        return new OrderPage(
+                orders.listVisible(userId, isOperator, size, offset),
+                page, size,
+                orders.countVisible(userId, isOperator));
+    }
+
     /** Equal requests have equal hashes. So we can compare requests without saving all their content again. */
     private String hash(NewOrderRequest request) {
         try {

@@ -1,5 +1,6 @@
 package lk.swiftlogistics.order.orders;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -12,6 +13,9 @@ class OrderRepository {
             id, order_number, product, quantity, weight_grams, recipient_name, address,
             latitude, longitude, priority, note, status, created_at
             """;
+
+    /** The owner check. An operator sees every order, and everybody else sees only their own. */
+    private static final String VISIBLE_TO_USER = "(:isOperator OR owner_id = :userId)";
 
     /** An idempotency key that was used before, and the order it created. */
     record UsedKey(String requestHash, UUID orderId) {
@@ -79,6 +83,38 @@ class OrderRepository {
         return jdbc.sql("SELECT " + ORDER_COLUMNS + " FROM client_order WHERE id = :id")
                 .param("id", id)
                 .query(Order.class)
+                .single();
+    }
+
+    /** Returns nothing when the order does not exist, and also when this user must not see it. */
+    Optional<Order> findVisible(UUID id, UUID userId, boolean isOperator) {
+        return jdbc.sql("SELECT " + ORDER_COLUMNS + " FROM client_order WHERE id = :id AND " + VISIBLE_TO_USER)
+                .param("id", id)
+                .param("userId", userId)
+                .param("isOperator", isOperator)
+                .query(Order.class)
+                .optional();
+    }
+
+    /** Newest first. The id decides when two orders have the same time, so the pages never mix. */
+    List<Order> listVisible(UUID userId, boolean isOperator, int limit, long offset) {
+        return jdbc.sql("SELECT " + ORDER_COLUMNS + " FROM client_order WHERE " + VISIBLE_TO_USER + """
+                         ORDER BY created_at DESC, id DESC
+                        LIMIT :limit OFFSET :offset
+                        """)
+                .param("userId", userId)
+                .param("isOperator", isOperator)
+                .param("limit", limit)
+                .param("offset", offset)
+                .query(Order.class)
+                .list();
+    }
+
+    long countVisible(UUID userId, boolean isOperator) {
+        return jdbc.sql("SELECT count(*) FROM client_order WHERE " + VISIBLE_TO_USER)
+                .param("userId", userId)
+                .param("isOperator", isOperator)
+                .query(Long.class)
                 .single();
     }
 }

@@ -45,6 +45,7 @@ class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, PUBLIC_PATHS.toArray(String[]::new)).permitAll()
                         .requestMatchers("/api/v1/drivers/**").hasRole("OPERATOR")
                         .requestMatchers(HttpMethod.POST, "/api/v1/orders").hasRole("CLIENT")
+                        .requestMatchers("/api/v1/orders/**").hasAnyRole("CLIENT", "OPERATOR")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(tokens -> tokens
                         .bearerTokenResolver(this::readToken)
