@@ -78,6 +78,17 @@ class SagaRepository {
                 .update() == 1;
     }
 
+    /** From now on, the saga only goes back. */
+    void startUndo(UUID orderId, String reason) {
+        jdbc.sql("""
+                        UPDATE saga SET status = 'UNDOING', reject_reason = left(:reason, 500), next_attempt_at = now()
+                        WHERE order_id = :orderId AND status = 'RUNNING'
+                        """)
+                .param("orderId", orderId)
+                .param("reason", reason)
+                .update();
+    }
+
     Optional<UUID> findOrderId(String orderNumber) {
         return jdbc.sql("SELECT order_id FROM saga WHERE order_number = :orderNumber")
                 .param("orderNumber", orderNumber)
@@ -135,6 +146,18 @@ class SagaRepository {
                 .param("error", error)
                 .query(Integer.class)
                 .optional();
+    }
+
+    /** Returns false when the step was finished before. */
+    boolean refuseStep(UUID orderId, String step, String reason) {
+        return jdbc.sql("""
+                        UPDATE saga_step SET status = 'REFUSED', last_error = left(:reason, 500)
+                        WHERE order_id = :orderId AND step = :step AND status = 'RUNNING'
+                        """)
+                .param("orderId", orderId)
+                .param("step", step)
+                .param("reason", reason)
+                .update() == 1;
     }
 
     /** The finished steps and their references, for example CMS and CMS-5001. */

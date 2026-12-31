@@ -57,6 +57,13 @@ public class SimulatorProcess implements AutoCloseable {
                 .retrieve().toBodilessEntity();
     }
 
+    /** Breaks or repairs one system, for example WMS and DOWN. */
+    public void turn(String system, String mode) {
+        RestClient.create("http://localhost:" + httpPort)
+                .put().uri("/simulator/switches/{system}/{mode}", system, mode)
+                .retrieve().toBodilessEntity();
+    }
+
     @Override
     public void close() {
         stop();

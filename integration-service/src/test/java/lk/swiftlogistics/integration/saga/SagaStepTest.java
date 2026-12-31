@@ -11,8 +11,11 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import lk.swiftlogistics.integration.IntegrationTest;
 import lk.swiftlogistics.integration.SimulatorProcess;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /** Every adapter must keep the rules of SagaStep. So the same tests run against the real CMS, WMS and ROS. */
@@ -29,6 +32,11 @@ class SagaStepTest {
     @BeforeEach
     void waitForTheWms() {
         await().atMost(Duration.ofSeconds(20)).ignoreExceptions().until(() -> step("WMS").execute(newOrder()) != null);
+    }
+
+    @AfterEach
+    void repair() {
+        steps.forEach(step -> simulator.turn(step.name(), "NORMAL"));
     }
 
     @Test
@@ -65,6 +73,26 @@ class SagaStepTest {
 
         assertThatThrownBy(() -> step("ROS").execute(london))
                 .isInstanceOf(StepRefusedException.class).hasMessage("The address is outside the delivery area");
+    }
+
+    /** The most important rule: a system with a problem must never cancel a good order. */
+    @ParameterizedTest
+    @ValueSource(strings = {"CMS", "WMS", "ROS"})
+    void onlyAClearNoIsAPermanentError(String system) {
+        for (String mode : List.of("DOWN", "SLOW", "LOSE_ANSWER")) {
+            DeliveryOrder order = newOrder();
+            simulator.turn(system, mode);
+            assertThat(catchThrowable(() -> step(system).execute(order))).as(mode)
+                    .isInstanceOf(RuntimeException.class).isNotInstanceOf(StepRefusedException.class);
+
+            simulator.turn(system, "NORMAL");
+            await().atMost(Duration.ofSeconds(20)).ignoreExceptions()
+                    .until(() -> !step(system).execute(order).isBlank());
+        }
+
+        simulator.turn(system, "REFUSE");
+        assertThatThrownBy(() -> step(system).execute(newOrder()))
+                .isInstanceOf(StepRefusedException.class).hasMessageNotContaining("No reason was given");
     }
 
     @Test

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "saga.step.changed, version 1",
-  "description": "integration-service started or finished one step of an order. Sent to the exchange swift.events with the routing key saga.step.changed. The same event can arrive more than once, always with the same eventId, and events can arrive in the wrong order. A reader must ignore fields that it does not know.",
+  "description": "One step of an order changed in integration-service. Sent to the exchange swift.events with the routing key saga.step.changed. The same event can arrive more than once, always with the same eventId, and events can arrive in the wrong order. A reader must ignore fields that it does not know.",
   "type": "object",
   "required": ["eventId", "type", "version", "occurredAt", "orderId", "sequence", "data"],
   "properties": {
@@ -17,7 +17,7 @@
       "properties": {
         "orderNumber": { "type": "string", "pattern": "^ORD-[0-9]+$" },
         "step": { "enum": ["CMS", "WMS", "ROS"] },
-        "status": { "enum": ["RUNNING", "DONE"], "description": "RUNNING is sent only for the first try." },
+        "status": { "enum": ["RUNNING", "DONE", "REFUSED"], "description": "RUNNING is sent only for the first try. REFUSED: the system does not accept the order." },
         "reference": { "type": "string", "maxLength": 50, "description": "The number that the other system gave to the order." }
       },
       "if": { "properties": { "status": { "const": "DONE" } } },

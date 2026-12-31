@@ -66,7 +66,13 @@ class SagaRunner {
         String reference;
         try {
             reference = step.execute(order);
+        } catch (StepRefusedException refused) {
+            log.warn("{} refuses {}: {}", step.name(), order.orderNumber(), refused.getMessage());
+            sagas.stepRefused(order, step.name(), refused.getMessage());
+            return false;
         } catch (RuntimeException problem) {
+            // Everything that is not a clear "no" is temporary. A wrong "try again" costs only time,
+            // but a wrong "no" would cancel a good order.
             // The first cause says more than the outer exception, for example "ConnectException".
             String reason = NestedExceptionUtils.getMostSpecificCause(problem).toString();
             log.warn("{} did not take {}. We try again: {}", step.name(), order.orderNumber(), reason);

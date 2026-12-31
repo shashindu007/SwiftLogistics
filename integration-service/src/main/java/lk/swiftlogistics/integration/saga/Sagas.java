@@ -82,6 +82,16 @@ public class Sagas {
         }
     }
 
+    /** A permanent error: the system said no. Another try would get the same answer, so the order goes back. */
+    @Transactional
+    void stepRefused(DeliveryOrder order, String step, String reason) {
+        if (sagas.refuseStep(order.orderId(), step, reason)) {
+            sagas.startUndo(order.orderId(), reason);
+            send("saga.step.changed", order.orderId(), new StepChanged(order.orderNumber(), step, "REFUSED", null));
+        }
+    }
+
+    /** A temporary error: the system is down or slow. This says nothing about the order, so we try again later. */
     @Transactional
     void stepFailed(DeliveryOrder order, String step, String error) {
         sagas.saveError(order.orderId(), step, error)

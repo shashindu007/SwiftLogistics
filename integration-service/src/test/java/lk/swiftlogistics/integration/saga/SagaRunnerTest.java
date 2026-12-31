@@ -156,6 +156,22 @@ class SagaRunnerTest {
         assertThat(stepsOf(order)).extracting(Step::attempts).containsExactly(5, 1, 1);
     }
 
+    // ---- refused orders
+
+    @Test
+    void aRefusedOrderIsNotTriedAgain() throws IOException {
+        DeliveryOrder london = newOrder(51.5);
+
+        sagas.start(london);
+
+        await().atMost(LIMIT).until(() -> statusOf(london).equals("UNDOING"));
+        assertThat(rejectReasonOf(london)).isEqualTo("The address is outside the delivery area");
+        assertThat(stepsOf(london)).filteredOn(step -> step.step().equals("ROS"))
+                .containsExactly(new Step("ROS", "REFUSED", 1, null));
+        assertThat(problemsWithTheContract(eventsOf(london).getLast())).isEmpty();
+        assertThat(JsonPath.<String>read(eventsOf(london).getLast(), "$.data.status")).isEqualTo("REFUSED");
+    }
+
     // ---- more than one copy of the service
 
     @Test
@@ -179,8 +195,12 @@ class SagaRunnerTest {
     // ---- helpers
 
     private DeliveryOrder newOrder() {
+        return newOrder(6.9101);
+    }
+
+    private DeliveryOrder newOrder(double latitude) {
         return new DeliveryOrder(UUID.randomUUID(), "ORD-" + LAST_NUMBER.incrementAndGet(), UUID.randomUUID(),
-                "Tea set", 2, 1200, "Nimal Perera", "12 Galle Road, Colombo 03", 6.9101, 79.8508);
+                "Tea set", 2, 1200, "Nimal Perera", "12 Galle Road, Colombo 03", latitude, 79.8508);
     }
 
     private void waitUntilConfirmed(DeliveryOrder order) {
@@ -189,6 +209,11 @@ class SagaRunnerTest {
 
     private String statusOf(DeliveryOrder order) {
         return jdbc.sql("SELECT status FROM saga WHERE order_id = :id").param("id", order.orderId())
+                .query(String.class).single();
+    }
+
+    private String rejectReasonOf(DeliveryOrder order) {
+        return jdbc.sql("SELECT reject_reason FROM saga WHERE order_id = :id").param("id", order.orderId())
                 .query(String.class).single();
     }
 
