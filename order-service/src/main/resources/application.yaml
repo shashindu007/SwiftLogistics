@@ -1,0 +1,46 @@
+spring:
+  application:
+    name: order-service
+  config:
+    # For local work: reads the .env file in the project folder. Real environment variables win over it.
+    import: "optional:file:../.env[.properties],optional:file:.env[.properties]"
+  datasource:
+    url: ${ORDERS_DB_URL:jdbc:postgresql://localhost:5434/orders}
+    username: orders_app
+    password: ${ORDERS_DB_PASSWORD}
+    hikari:
+      # When the database is down, fail after 3 seconds. The default is 30 seconds.
+      connection-timeout: 3000
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    username: ${RABBITMQ_USER}
+    password: ${RABBITMQ_PASSWORD}
+    connection-timeout: 3s
+    # RabbitMQ answers for each message: did it take the message, and did a queue want it?
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      # Without this, a message that no queue wants is deleted without a word.
+      mandatory: true
+  jackson:
+    # Fields without a value are left out of the answer.
+    default-property-inclusion: non_null
+    deserialization:
+      # Without this, a quantity of 2.7 is silently saved as 2.
+      accept-float-as-int: false
+
+server:
+  port: 8080
+
+logging:
+  level:
+    # Logs every try to connect, two lines per second while RabbitMQ is down. OutboxPublisher logs the problem once.
+    org.springframework.amqp.rabbit.connection.CachingConnectionFactory: warn
+
+management:
+  endpoint:
+    health:
+      group:
+        # Ready means "can save an order". Only the database is needed for that, not RabbitMQ.
+        readiness:
+          include: readinessState,db

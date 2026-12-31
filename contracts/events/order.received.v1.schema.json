@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "order.received, version 1",
+  "description": "A client submitted an order, and order-service saved it. Sent to the exchange swift.events with the routing key order.received. The same event can arrive more than once, always with the same eventId. A reader must ignore fields that it does not know.",
+  "type": "object",
+  "required": ["eventId", "type", "version", "occurredAt", "orderId", "sequence", "data"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "type": { "const": "order.received" },
+    "version": { "const": 1 },
+    "occurredAt": { "type": "string", "format": "date-time", "description": "UTC" },
+    "orderId": { "type": "string", "format": "uuid" },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Counts the events of one order. An older event must not overwrite a newer one."
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "orderNumber", "clientId", "product", "quantity", "weightGrams",
+        "recipientName", "address", "latitude", "longitude", "priority"
+      ],
+      "properties": {
+        "orderNumber": { "type": "string", "pattern": "^ORD-[0-9]+$" },
+        "clientId": { "type": "string", "format": "uuid" },
+        "product": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "quantity": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "weightGrams": { "type": "integer", "minimum": 1, "maximum": 1000000 },
+        "recipientName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "address": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "latitude": { "type": "number", "minimum": -90, "maximum": 90 },
+        "longitude": { "type": "number", "minimum": -180, "maximum": 180 },
+        "priority": { "enum": ["NORMAL", "HIGH"] },
+        "note": { "type": "string", "maxLength": 500 }
+      }
+    }
+  }
+}

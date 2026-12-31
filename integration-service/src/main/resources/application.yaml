@@ -1,0 +1,14 @@
+spring:
+  application:
+    name: integration-service
+  config:
+    # For local work: reads the .env file in the project folder. Real environment variables win over it.
+    import: "optional:file:../.env[.properties],optional:file:.env[.properties]"
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    username: ${RABBITMQ_USER}
+    password: ${RABBITMQ_PASSWORD}
+    connection-timeout: 3s
+
+server:
+  port: 8081
