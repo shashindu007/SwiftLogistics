@@ -14,4 +14,9 @@ public record DeliveryOrder(
         String address,
         double latitude,
         double longitude) {
+
+    /** The other systems use this key to see that a repeated request is not a new order. */
+    public String requestKey(String system) {
+        return orderNumber + "-" + system;
+    }
 }

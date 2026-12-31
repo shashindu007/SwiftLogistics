@@ -20,8 +20,9 @@
 
   <modules>
     <module>order-service</module>
-    <module>integration-service</module>
+    <!-- Before integration-service, because its tests start the finished simulator. -->
     <module>legacy-simulator</module>
+    <module>integration-service</module>
   </modules>
 
   <properties>

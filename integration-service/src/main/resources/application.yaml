@@ -16,6 +16,27 @@ spring:
     username: ${RABBITMQ_USER}
     password: ${RABBITMQ_PASSWORD}
     connection-timeout: 3s
+  http:
+    # For the CMS and the ROS. Without limits, one slow system could stop our work forever.
+    clients:
+      connect-timeout: 2s
+      read-timeout: 5s
+  task:
+    scheduling:
+      pool:
+        # One timer that waits for a slow system must not stop the others.
+        size: 3
+
+cms:
+  url: ${CMS_URL:http://localhost:8082/cms}
+
+wms:
+  host: ${WMS_HOST:localhost}
+  port: ${WMS_PORT:8083}
+
+ros:
+  url: ${ROS_URL:http://localhost:8082/ros}
+  api-key: ${ROS_API_KEY}
 
 server:
   port: 8081

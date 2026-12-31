@@ -42,6 +42,22 @@
       <artifactId>spring-boot-starter-rabbitmq</artifactId>
     </dependency>
 
+    <!-- SOAP for the CMS. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-webservices</artifactId>
+    </dependency>
+    <!-- Turns Java objects into XML and back. -->
+    <dependency>
+      <groupId>org.glassfish.jaxb</groupId>
+      <artifactId>jaxb-runtime</artifactId>
+    </dependency>
+    <!-- REST for the ROS. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-restclient</artifactId>
+    </dependency>
+
     <!-- Tests use a real PostgreSQL and a real RabbitMQ in containers. -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
@@ -62,6 +78,26 @@
 
   <build>
     <plugins>
+      <!-- Creates the Java classes for the CMS messages from the contract, at every build. -->
+      <plugin>
+        <groupId>org.jvnet.jaxb</groupId>
+        <artifactId>jaxb-maven-plugin</artifactId>
+        <version>4.0.16</version>
+        <executions>
+          <execution>
+            <goals>
+              <goal>generate</goal>
+            </goals>
+          </execution>
+        </executions>
+        <configuration>
+          <schemaDirectory>${project.basedir}/../contracts/cms</schemaDirectory>
+          <schemaIncludes>
+            <include>cms.xsd</include>
+          </schemaIncludes>
+          <generatePackage>lk.swiftlogistics.integration.cms.xml</generatePackage>
+        </configuration>
+      </plugin>
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
