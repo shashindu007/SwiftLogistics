@@ -1,6 +1,7 @@
 package lk.swiftlogistics.simulator.cms;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.net.URI;
@@ -29,11 +30,17 @@ import lk.swiftlogistics.simulator.cms.xml.ErrorCode;
 import lk.swiftlogistics.simulator.cms.xml.GetOrderRequest;
 import lk.swiftlogistics.simulator.cms.xml.GetOrderResponse;
 import lk.swiftlogistics.simulator.cms.xml.OrderStatus;
+import lk.swiftlogistics.simulator.control.FailureMode;
+import lk.swiftlogistics.simulator.control.LegacySystem;
+import lk.swiftlogistics.simulator.control.Switches;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.oxm.jaxb.Jaxb2Marshaller;
+import org.springframework.ws.client.WebServiceTransportException;
 import org.springframework.ws.client.core.WebServiceTemplate;
 import org.springframework.ws.soap.client.SoapFaultClientException;
 
@@ -45,6 +52,8 @@ class CmsTest {
 
     @LocalServerPort
     int port;
+    @Autowired
+    Switches switches;
 
     private final Jaxb2Marshaller xml = new Jaxb2Marshaller();
     private final WebServiceTemplate cms = new WebServiceTemplate(xml);
@@ -53,6 +62,12 @@ class CmsTest {
     void connect() {
         xml.setPackagesToScan("lk.swiftlogistics.simulator.cms.xml");
         cms.setDefaultUri(address());
+    }
+
+    @AfterEach
+    void repair() {
+        switches.set(LegacySystem.CMS, FailureMode.NORMAL);
+        switches.set(LegacySystem.ROS, FailureMode.NORMAL);
     }
 
     // ---- the three operations
@@ -177,6 +192,38 @@ class CmsTest {
         assertThat(normal.body()).contains("The CMS does not know ORD-1");
         assertThat(attacked.statusCode()).isGreaterThanOrEqualTo(400);
         assertThat(attacked.body()).doesNotContain("TOP-SECRET").doesNotContain("The CMS does not know");
+    }
+
+    // ---- switches
+
+    @Test
+    void onlyTheCmsSwitchStopsTheCms() {
+        switches.set(LegacySystem.ROS, FailureMode.DOWN);
+        create(newOrder());
+
+        switches.set(LegacySystem.CMS, FailureMode.DOWN);
+        assertThatThrownBy(() -> create(newOrder())).isInstanceOf(WebServiceTransportException.class)
+                .hasMessageContaining("503");
+    }
+
+    @Test
+    void aCmsThatRefusesSaysNoOnlyToNewOrders() {
+        String known = create(newOrder());
+        switches.set(LegacySystem.CMS, FailureMode.REFUSE);
+
+        assertRefused(ErrorCode.NOT_ACCEPTED, newOrder());
+        assertThat(cancel(known)).isEqualTo(OrderStatus.CANCELLED);
+    }
+
+    @Test
+    void whenTheAnswerIsLostTheOrderIsStillCreated() {
+        CreateOrderRequest request = newOrder();
+        switches.set(LegacySystem.CMS, FailureMode.LOSE_ANSWER);
+        assertThatThrownBy(() -> create(request)).isInstanceOf(WebServiceTransportException.class)
+                .hasMessageContaining("504");
+
+        switches.set(LegacySystem.CMS, FailureMode.NORMAL);
+        assertThat(get(request.getOrderNumber()).getStatus()).isEqualTo(OrderStatus.ACTIVE);
     }
 
     // ---- helpers

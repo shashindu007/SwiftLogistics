@@ -41,7 +41,7 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
         '422':
-          description: The address is outside the delivery area
+          description: The address is outside the delivery area, or the ROS does not accept the stop
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -183,4 +183,4 @@ components:
         detail: { type: string }
         code:
           type: string
-          enum: [KEY_USED_FOR_ANOTHER_STOP, ORDER_ALREADY_ADDED, OUTSIDE_DELIVERY_AREA, UNKNOWN_STOP]
+          enum: [KEY_USED_FOR_ANOTHER_STOP, ORDER_ALREADY_ADDED, OUTSIDE_DELIVERY_AREA, UNKNOWN_STOP, NOT_ACCEPTED]

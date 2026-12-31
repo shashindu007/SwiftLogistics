@@ -3,6 +3,9 @@ package lk.swiftlogistics.simulator.cms;
 import java.util.HashMap;
 import java.util.Map;
 import lk.swiftlogistics.simulator.cms.xml.ErrorCode;
+import lk.swiftlogistics.simulator.control.FailureMode;
+import lk.swiftlogistics.simulator.control.LegacySystem;
+import lk.swiftlogistics.simulator.control.Switches;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -19,10 +22,18 @@ class CmsOrders {
     private final Map<String, CmsOrder> byReference = new HashMap<>();
     private final Map<String, String> referenceByKey = new HashMap<>();
     private final Map<String, String> referenceByNumber = new HashMap<>();
+    private final Switches switches;
     private int lastNumber = 5000;
+
+    CmsOrders(Switches switches) {
+        this.switches = switches;
+    }
 
     /** The same key gives the same order. So a request can be sent again when its answer was lost. */
     synchronized CmsOrder create(String requestKey, CmsOrder.Content content) {
+        if (switches.is(LegacySystem.CMS, FailureMode.REFUSE)) {
+            throw new CmsRefusedException(ErrorCode.NOT_ACCEPTED, "The contract of this client has ended");
+        }
         String knownReference = referenceByKey.get(requestKey);
         if (knownReference != null) {
             return sameOrder(byReference.get(knownReference), content);

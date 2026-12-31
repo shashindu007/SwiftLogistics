@@ -83,6 +83,8 @@
       <xs:enumeration value="KEY_USED_FOR_ANOTHER_ORDER"/>
       <xs:enumeration value="ORDER_ALREADY_EXISTS"/>
       <xs:enumeration value="UNKNOWN_ORDER"/>
+      <!-- The CMS does not want this order, for example because the contract of the client has ended. -->
+      <xs:enumeration value="NOT_ACCEPTED"/>
     </xs:restriction>
   </xs:simpleType>
   <xs:simpleType name="OrderStatus">

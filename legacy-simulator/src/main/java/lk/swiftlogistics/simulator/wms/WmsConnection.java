@@ -6,6 +6,9 @@ import java.util.Optional;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.function.Consumer;
+import lk.swiftlogistics.simulator.control.FailureMode;
+import lk.swiftlogistics.simulator.control.LegacySystem;
+import lk.swiftlogistics.simulator.control.Switches;
 
 /** Speaks the WMS protocol with one client: answers its questions and sends it the events. No rules here. */
 class WmsConnection {
@@ -14,14 +17,16 @@ class WmsConnection {
 
     private final Socket socket;
     private final WmsPackages packages;
+    private final Switches switches;
     private final WmsMessageReader reader;
     private final WmsMessageWriter writer;
     /** Events wait here for the network. So a slow client does not block the warehouse. */
     private final BlockingQueue<WmsEvent> waitingEvents = new LinkedBlockingQueue<>();
 
-    WmsConnection(Socket socket, WmsPackages packages) throws IOException {
+    WmsConnection(Socket socket, WmsPackages packages, Switches switches) throws IOException {
         this.socket = socket;
         this.packages = packages;
+        this.switches = switches;
         this.reader = new WmsMessageReader(socket.getInputStream());
         this.writer = new WmsMessageWriter(socket.getOutputStream());
     }
@@ -50,8 +55,32 @@ class WmsConnection {
     private void answerQuestions() throws IOException {
         Optional<WmsMessage> question = reader.read();
         while (question.isPresent()) {
-            writer.write(answer(question.get()));
+            handle(question.get());
             question = reader.read();
+        }
+    }
+
+    /** The switches never touch a PING: a system that is slow or loses answers is still alive. */
+    private void handle(WmsMessage question) throws IOException {
+        boolean isPing = question.type().equals("PING");
+        if (!isPing && switches.is(LegacySystem.WMS, FailureMode.SLOW)) {
+            // In another thread, so that this one can still answer a PING.
+            Thread.startVirtualThread(() -> answerSlowly(question));
+            return;
+        }
+        WmsMessage answer = answer(question);
+        if (!isPing && switches.is(LegacySystem.WMS, FailureMode.LOSE_ANSWER)) {
+            throw new IOException("The switch says: the connection breaks before the answer");
+        }
+        writer.write(answer);
+    }
+
+    private void answerSlowly(WmsMessage question) {
+        try {
+            switches.waitLikeASlowSystem();
+            writer.write(answer(question));
+        } catch (IOException finished) {
+            // The client did not wait and closed the connection.
         }
     }
 

@@ -4,6 +4,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import lk.swiftlogistics.simulator.control.FailureMode;
+import lk.swiftlogistics.simulator.control.LegacySystem;
+import lk.swiftlogistics.simulator.control.Switches;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -20,10 +23,19 @@ class RosStops {
 
     private final Map<String, Stop> byKey = new HashMap<>();
     private final Map<String, Stop> byId = new HashMap<>();
+    private final Switches switches;
     private int lastNumber = 300;
+
+    RosStops(Switches switches) {
+        this.switches = switches;
+    }
 
     /** The same key gives the same stop. So a request can be sent again when its answer was lost. */
     synchronized Stop add(String key, Stop.Content content) {
+        if (switches.is(LegacySystem.ROS, FailureMode.REFUSE)) {
+            throw new RosRefusedException(HttpStatus.UNPROCESSABLE_CONTENT, "NOT_ACCEPTED",
+                    "No vehicle can drive to this address");
+        }
         Stop known = byKey.get(key);
         if (known != null) {
             if (!known.content().equals(content)) {
