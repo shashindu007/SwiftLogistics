@@ -13,8 +13,57 @@
   <artifactId>legacy-simulator</artifactId>
   <name>Legacy simulator</name>
 
+  <dependencies>
+    <!-- SOAP for the CMS. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-webservices</artifactId>
+    </dependency>
+    <!-- Creates the WSDL page, the description of the CMS for its clients. -->
+    <dependency>
+      <groupId>wsdl4j</groupId>
+      <artifactId>wsdl4j</artifactId>
+      <scope>runtime</scope>
+    </dependency>
+    <!-- Turns XML into Java objects and back. -->
+    <dependency>
+      <groupId>org.glassfish.jaxb</groupId>
+      <artifactId>jaxb-runtime</artifactId>
+    </dependency>
+  </dependencies>
+
   <build>
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+      </resource>
+      <!-- The running service also needs the contract: it checks every message against it. -->
+      <resource>
+        <directory>../contracts/cms</directory>
+        <targetPath>contracts/cms</targetPath>
+      </resource>
+    </resources>
     <plugins>
+      <!-- Creates the Java classes for the CMS messages from the contract, at every build. -->
+      <plugin>
+        <groupId>org.jvnet.jaxb</groupId>
+        <artifactId>jaxb-maven-plugin</artifactId>
+        <version>4.0.16</version>
+        <executions>
+          <execution>
+            <goals>
+              <goal>generate</goal>
+            </goals>
+          </execution>
+        </executions>
+        <configuration>
+          <schemaDirectory>${project.basedir}/../contracts/cms</schemaDirectory>
+          <schemaIncludes>
+            <include>cms.xsd</include>
+          </schemaIncludes>
+          <generatePackage>lk.swiftlogistics.simulator.cms.xml</generatePackage>
+        </configuration>
+      </plugin>
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>

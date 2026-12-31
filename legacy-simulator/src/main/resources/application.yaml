@@ -1,6 +1,9 @@
 spring:
   application:
     name: legacy-simulator
+  webservices:
+    # The address of the CMS: http://localhost:8082/cms
+    path: /cms
 
 server:
   port: 8082
