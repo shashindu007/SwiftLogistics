@@ -40,6 +40,8 @@ Every question has an `id`. The answer has the same `id`, so many questions can 
 | `QUERY` | `id`, `order` | Ask for the package of an order |
 | `PING` | `id` | Check that the connection is alive |
 
+The WMS closes a connection when it hears nothing for 60 seconds. So send a `PING` more often than that.
+
 ## Messages from the WMS
 
 | Message | Fields | Meaning |

@@ -19,6 +19,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+import lk.swiftlogistics.simulator.SimulatorTest;
 import lk.swiftlogistics.simulator.cms.xml.CancelOrderRequest;
 import lk.swiftlogistics.simulator.cms.xml.CancelOrderResponse;
 import lk.swiftlogistics.simulator.cms.xml.CmsError;
@@ -31,14 +32,13 @@ import lk.swiftlogistics.simulator.cms.xml.OrderStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.oxm.jaxb.Jaxb2Marshaller;
 import org.springframework.ws.client.core.WebServiceTemplate;
 import org.springframework.ws.soap.client.SoapFaultClientException;
 
 /** Sends real SOAP messages over HTTP, like integration-service does later. */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SimulatorTest
 class CmsTest {
 
     private static final AtomicInteger LAST_NUMBER = new AtomicInteger(1000);

@@ -7,3 +7,8 @@ spring:
 
 server:
   port: 8082
+
+wms:
+  port: 8083
+  # How long the warehouse needs to pack a package.
+  ready-after: 3s
