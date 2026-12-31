@@ -2,9 +2,12 @@ package lk.swiftlogistics.integration.saga;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 import lk.swiftlogistics.integration.outbox.Outbox;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +28,10 @@ public class Sagas {
     private record OrderConfirmed(String orderNumber, Map<String, String> references) {
     }
 
+    /** The data of the event package.status.changed. */
+    private record PackageChanged(String orderNumber, String packageNumber, String status) {
+    }
+
     private final SagaRepository sagas;
     private final Outbox outbox;
 
@@ -37,8 +44,10 @@ public class Sagas {
     public void start(DeliveryOrder order) {
         if (sagas.insert(order)) {
             log.info("Saved a saga for {}", order.orderNumber());
-        } else {
+        } else if (sagas.findOrderId(order.orderNumber()).equals(Optional.of(order.orderId()))) {
             log.info("{} already has a saga", order.orderNumber());
+        } else {
+            throw new DataIntegrityViolationException(order.orderNumber() + " belongs to another order");
         }
     }
 
@@ -55,14 +64,14 @@ public class Sagas {
     void stepStarts(DeliveryOrder order, String step) {
         boolean firstAttempt = sagas.startStep(order.orderId(), step).filter(attempt -> attempt == 1).isPresent();
         if (firstAttempt) {
-            send("saga.step.changed", order, new StepChanged(order.orderNumber(), step, "RUNNING", null));
+            send("saga.step.changed", order.orderId(), new StepChanged(order.orderNumber(), step, "RUNNING", null));
         }
     }
 
     @Transactional
     void stepIsDone(DeliveryOrder order, String step, String reference) {
         if (sagas.finishStep(order.orderId(), step, reference)) {
-            send("saga.step.changed", order, new StepChanged(order.orderNumber(), step, "DONE", reference));
+            send("saga.step.changed", order.orderId(), new StepChanged(order.orderNumber(), step, "DONE", reference));
         }
     }
 
@@ -75,12 +84,23 @@ public class Sagas {
     @Transactional
     void confirm(DeliveryOrder order) {
         if (sagas.confirm(order.orderId())) {
-            send("order.confirmed", order, new OrderConfirmed(order.orderNumber(), references(order)));
+            send("order.confirmed", order.orderId(), new OrderConfirmed(order.orderNumber(), references(order)));
             log.info("{} is confirmed", order.orderNumber());
         }
     }
 
-    private void send(String type, DeliveryOrder order, Object data) {
-        outbox.add(type, order.orderId(), sagas.nextSequence(order.orderId()), data);
+    /** The warehouse packed the package or loaded it. This can happen before the saga is confirmed. */
+    @Transactional
+    public void packageChanged(String orderNumber, String packageNumber, String status) {
+        Optional<UUID> orderId = sagas.findOrderId(orderNumber);
+        if (orderId.isEmpty()) {
+            log.warn("The WMS sent {} for {}, but we do not know this order", status, orderNumber);
+            return;
+        }
+        send("package.status.changed", orderId.get(), new PackageChanged(orderNumber, packageNumber, status));
+    }
+
+    private void send(String type, UUID orderId, Object data) {
+        outbox.add(type, orderId, sagas.nextSequence(orderId), data);
     }
 }

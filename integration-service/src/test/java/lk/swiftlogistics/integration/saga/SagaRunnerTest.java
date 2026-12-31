@@ -79,8 +79,8 @@ class SagaRunnerTest {
 
         waitUntilConfirmed(order);
         List<String> events = eventsOf(order);
-        assertThat(events).extracting(event -> JsonPath.<Integer>read(event, "$.sequence"))
-                .containsExactly(2, 3, 4, 5, 6, 7, 8);
+        assertThat(events).hasSize(7).extracting(event -> JsonPath.<Integer>read(event, "$.sequence"))
+                .doesNotHaveDuplicates();
         assertThat(events.subList(0, 6)).extracting(event ->
                         JsonPath.read(event, "$.data.step") + " " + JsonPath.read(event, "$.data.status"))
                 .containsExactly("CMS RUNNING", "CMS DONE", "WMS RUNNING", "WMS DONE", "ROS RUNNING", "ROS DONE");
@@ -176,8 +176,12 @@ class SagaRunnerTest {
                 .param("id", order.orderId()).query(Step.class).list();
     }
 
+    /** Without the events of the warehouse, because they can come at any time. WmsEventsTest tests them. */
     private List<String> eventsOf(DeliveryOrder order) {
-        return jdbc.sql("SELECT payload FROM outbox WHERE order_id = :id ORDER BY (payload::json ->> 'sequence')::int")
+        return jdbc.sql("""
+                        SELECT payload FROM outbox WHERE order_id = :id AND type <> 'package.status.changed'
+                        ORDER BY (payload::json ->> 'sequence')::int
+                        """)
                 .param("id", order.orderId()).query(String.class).list();
     }
 

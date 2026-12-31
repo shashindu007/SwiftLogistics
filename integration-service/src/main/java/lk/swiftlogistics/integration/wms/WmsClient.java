@@ -16,13 +16,15 @@ class WmsClient {
 
     private final String host;
     private final int port;
+    private final WmsEvents events;
     /** Only the timer changes it. */
     private volatile WmsConnection connection;
     private boolean problemReported;
 
-    WmsClient(@Value("${wms.host}") String host, @Value("${wms.port}") int port) {
+    WmsClient(@Value("${wms.host}") String host, @Value("${wms.port}") int port, WmsEvents events) {
         this.host = host;
         this.port = port;
+        this.events = events;
     }
 
     /** Fails at once when there is no connection. So the callers do not wait in a long line while the WMS is down. */
@@ -41,7 +43,7 @@ class WmsClient {
             if (connection != null && connection.isOpen()) {
                 connection.ask(WmsMessage.of("PING"));
             } else {
-                connection = WmsConnection.open(host, port);
+                connection = WmsConnection.open(host, port, events.lastSeq(), events::handle);
                 log.info("Connected to the WMS");
                 problemReported = false;
             }

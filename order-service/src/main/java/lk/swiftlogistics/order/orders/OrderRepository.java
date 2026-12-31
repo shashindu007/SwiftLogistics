@@ -1,6 +1,8 @@
 package lk.swiftlogistics.order.orders;
 
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -85,6 +87,53 @@ class OrderRepository {
                 .query(Order.class)
                 .single();
     }
+
+    // ---- events from integration-service
+
+    /** Returns false when this event was saved before. */
+    boolean saveEvent(IntegrationEvent event, String payload) {
+        return jdbc.sql("""
+                        INSERT INTO order_event (event_id, order_id, sequence, type, occurred_at, payload)
+                        VALUES (:eventId, :orderId, :sequence, :type, :occurredAt, :payload)
+                        ON CONFLICT (event_id) DO NOTHING
+                        """)
+                .param("eventId", event.eventId())
+                .param("orderId", event.orderId())
+                .param("sequence", event.sequence())
+                .param("type", event.type())
+                .param("occurredAt", event.occurredAt().atOffset(ZoneOffset.UTC))
+                .param("payload", payload)
+                .update() == 1;
+    }
+
+    /** Until the end of the transaction, nobody else can change the status of this order. */
+    OrderStatus lockStatus(UUID id) {
+        return jdbc.sql("SELECT status FROM client_order WHERE id = :id FOR UPDATE")
+                .param("id", id)
+                .query(OrderStatus.class)
+                .single();
+    }
+
+    void saveStatus(UUID id, OrderStatus status) {
+        jdbc.sql("UPDATE client_order SET status = :status WHERE id = :id")
+                .param("id", id)
+                .param("status", status.name())
+                .update();
+    }
+
+    void saveReferences(UUID id, Map<String, String> references) {
+        jdbc.sql("""
+                        UPDATE client_order SET cms_reference = :cms, wms_reference = :wms, ros_reference = :ros
+                        WHERE id = :id
+                        """)
+                .param("id", id)
+                .param("cms", references.get("CMS"))
+                .param("wms", references.get("WMS"))
+                .param("ros", references.get("ROS"))
+                .update();
+    }
+
+    // ---- what the users see
 
     /** Returns nothing when the order does not exist, and also when this user must not see it. */
     Optional<Order> findVisible(UUID id, UUID userId, boolean isOperator) {

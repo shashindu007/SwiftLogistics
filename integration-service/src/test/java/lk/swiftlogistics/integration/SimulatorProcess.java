@@ -8,6 +8,7 @@ import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import org.springframework.web.client.RestClient;
 
 /**
  * The real CMS, WMS and ROS simulator as its own process, like in production. Tests can stop and start it.
@@ -47,6 +48,13 @@ public class SimulatorProcess implements AutoCloseable {
 
     public void stop() {
         process.destroyForcibly().onExit().join();
+    }
+
+    /** Plays the worker who puts a packed package on the vehicle. */
+    public void load(String packageNumber) {
+        RestClient.create("http://localhost:" + httpPort)
+                .post().uri("/simulator/wms/packages/{number}/load", packageNumber)
+                .retrieve().toBodilessEntity();
     }
 
     @Override

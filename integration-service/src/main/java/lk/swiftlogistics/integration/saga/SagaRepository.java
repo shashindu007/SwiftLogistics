@@ -22,14 +22,18 @@ class SagaRepository {
 
     // ---- saga
 
-    /** Returns false when this order already has a saga. */
+    /**
+     * Returns false when the order id or the order number already has a saga.
+     * ON CONFLICT names no column, so it covers both unique rules. With only the order id, the other rule
+     * could still fail when the same order comes twice at the same moment.
+     */
     boolean insert(DeliveryOrder order) {
         return jdbc.sql("""
                         INSERT INTO saga (order_id, order_number, client_id, product, quantity, weight_grams,
                                           recipient_name, address, latitude, longitude)
                         VALUES (:orderId, :orderNumber, :clientId, :product, :quantity, :weightGrams,
                                 :recipientName, :address, :latitude, :longitude)
-                        ON CONFLICT (order_id) DO NOTHING
+                        ON CONFLICT DO NOTHING
                         """)
                 .paramSource(order)
                 .update() == 1;
@@ -69,6 +73,13 @@ class SagaRepository {
         return jdbc.sql("UPDATE saga SET status = 'CONFIRMED' WHERE order_id = :orderId AND status = 'RUNNING'")
                 .param("orderId", orderId)
                 .update() == 1;
+    }
+
+    Optional<UUID> findOrderId(String orderNumber) {
+        return jdbc.sql("SELECT order_id FROM saga WHERE order_number = :orderNumber")
+                .param("orderNumber", orderNumber)
+                .query(UUID.class)
+                .optional();
     }
 
     int nextSequence(UUID orderId) {

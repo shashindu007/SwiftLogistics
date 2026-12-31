@@ -13,6 +13,9 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * One open TCP connection to the WMS. Many threads can ask at the same time.
@@ -20,27 +23,31 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 class WmsConnection implements AutoCloseable {
 
+    private static final Logger log = LoggerFactory.getLogger(WmsConnection.class);
     private static final int CONNECT_LIMIT_MILLIS = 2_000;
     private static final int ANSWER_LIMIT_MILLIS = 5_000;
 
     private final Socket socket;
     private final WmsMessageWriter writer;
+    private final Consumer<WmsEvent> onEvent;
     private final Map<String, CompletableFuture<WmsMessage>> waiting = new ConcurrentHashMap<>();
     private final AtomicLong lastId = new AtomicLong();
 
-    private WmsConnection(Socket socket) throws IOException {
+    private WmsConnection(Socket socket, Consumer<WmsEvent> onEvent) throws IOException {
         this.socket = socket;
+        this.onEvent = onEvent;
         this.writer = new WmsMessageWriter(socket.getOutputStream());
     }
 
-    static WmsConnection open(String host, int port) throws IOException {
+    /** The WMS sends all events with a number higher than lastSeq, and then every new one. */
+    static WmsConnection open(String host, int port, long lastSeq, Consumer<WmsEvent> onEvent) throws IOException {
         Socket socket = new Socket();
         try {
             socket.connect(new InetSocketAddress(host, port), CONNECT_LIMIT_MILLIS);
-            WmsConnection connection = new WmsConnection(socket);
+            WmsConnection connection = new WmsConnection(socket, onEvent);
             WmsMessageReader reader = new WmsMessageReader(socket.getInputStream());
             Thread.startVirtualThread(() -> connection.readAll(reader));
-            connection.ask(WmsMessage.of("HELLO").with("after", 0));
+            connection.ask(WmsMessage.of("HELLO").with("after", lastSeq));
             return connection;
         } catch (IOException problem) {
             socket.close();
@@ -78,14 +85,16 @@ class WmsConnection implements AutoCloseable {
     }
 
     private void readAll(WmsMessageReader reader) {
-        IOException reason = new IOException("The WMS closed the connection");
+        Exception reason = new IOException("The WMS closed the connection");
         try (socket) {
             Optional<WmsMessage> message = reader.read();
             while (message.isPresent()) {
                 receive(message.get());
                 message = reader.read();
             }
-        } catch (IOException problem) {
+        } catch (IOException | RuntimeException problem) {
+            // Also when an event could not be saved. The next connection asks for this event again.
+            log.warn("The connection to the WMS ends: {}", problem.getMessage());
             reason = problem;
         }
         // The socket is closed now, so no new question can start to wait. The old ones must not wait for nothing.
@@ -96,6 +105,7 @@ class WmsConnection implements AutoCloseable {
 
     private void receive(WmsMessage message) throws IOException {
         if (message.type().equals("EVENT")) {
+            onEvent.accept(WmsEvent.from(message));
             return;
         }
         CompletableFuture<WmsMessage> answer = waiting.get(message.get("id"));

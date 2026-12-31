@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "package.status.changed, version 1",
+  "description": "The warehouse packed a package or loaded it on the vehicle. Sent by integration-service to the exchange swift.events with the routing key package.status.changed. The same event can arrive more than once, always with the same eventId, and events can arrive in the wrong order, also before order.confirmed. A reader must ignore fields that it does not know.",
+  "type": "object",
+  "required": ["eventId", "type", "version", "occurredAt", "orderId", "sequence", "data"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "type": { "const": "package.status.changed" },
+    "version": { "const": 1 },
+    "occurredAt": { "type": "string", "format": "date-time", "description": "UTC" },
+    "orderId": { "type": "string", "format": "uuid" },
+    "sequence": { "type": "integer", "minimum": 2, "description": "Counts the events of one order. Number 1 is order.received." },
+    "data": {
+      "type": "object",
+      "required": ["orderNumber", "packageNumber", "status"],
+      "properties": {
+        "orderNumber": { "type": "string", "pattern": "^ORD-[0-9]+$" },
+        "packageNumber": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "status": { "enum": ["READY", "LOADED"], "description": "READY: packed. LOADED: on the vehicle." }
+      }
+    }
+  }
+}

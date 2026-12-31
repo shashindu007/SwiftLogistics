@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import lk.swiftlogistics.integration.IntegrationTest;
 import lk.swiftlogistics.integration.saga.Sagas;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -78,9 +79,7 @@ class OrderReceivedListenerTest {
         String event = event(UUID.randomUUID(), order);
         String last = newOrder();
 
-        send(event);
-        send(event);
-        send(event(UUID.randomUUID(), last));
+        send(event, event, event(UUID.randomUUID(), last));
 
         // The events are read one after the other. So when the last one is saved, the others are finished.
         waitForSaga(last);
@@ -88,7 +87,8 @@ class OrderReceivedListenerTest {
         assertThat(deadLetter(100)).isNull();
     }
 
-    @Test
+    /** Repeated, because the copies meet at the critical moment only sometimes. */
+    @RepeatedTest(20)
     void theSameOrderTenTimesAtTheSameMomentCreatesOneSaga() throws Exception {
         String order = newOrder();
         OrderReceived event = json.readValue(event(UUID.randomUUID(), order), OrderReceived.class);
@@ -119,8 +119,7 @@ class OrderReceivedListenerTest {
     void aBrokenEventGoesToTheDeadLetterQueueAndTheNextOneWorks(String broken) {
         String next = newOrder();
 
-        send(broken);
-        send(event(UUID.randomUUID(), next));
+        send(broken, event(UUID.randomUUID(), next));
 
         waitForSaga(next);
         assertThat(deadLetter(LIMIT.toMillis())).isEqualTo(broken);
@@ -140,8 +139,7 @@ class OrderReceivedListenerTest {
         String order = newOrder();
         String second = event(UUID.randomUUID(), order);
 
-        send(event(UUID.randomUUID(), order));
-        send(second);
+        send(event(UUID.randomUUID(), order), second);
 
         assertThat(deadLetter(LIMIT.toMillis())).isEqualTo(second);
         assertThat(sagasOf(order)).isEqualTo(1);
@@ -176,9 +174,15 @@ class OrderReceivedListenerTest {
         return "ORD-" + LAST_NUMBER.incrementAndGet();
     }
 
-    private void send(String event) {
-        rabbit.send("swift.events", "order.received",
-                MessageBuilder.withBody(event.getBytes(StandardCharsets.UTF_8)).build());
+    /** One channel for all events, because RabbitMQ keeps their order only inside one channel. */
+    private void send(String... events) {
+        rabbit.invoke(channel -> {
+            for (String event : events) {
+                channel.send("swift.events", "order.received",
+                        MessageBuilder.withBody(event.getBytes(StandardCharsets.UTF_8)).build());
+            }
+            return null;
+        });
     }
 
     private void waitForSaga(String order) {
