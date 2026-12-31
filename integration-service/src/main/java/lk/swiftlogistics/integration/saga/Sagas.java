@@ -31,6 +31,10 @@ public class Sagas {
     private record OrderConfirmed(String orderNumber, Map<String, String> references) {
     }
 
+    /** The data of the event order.rejected. */
+    private record OrderRejected(String orderNumber, String reason) {
+    }
+
     /** The data of the event package.status.changed. */
     private record PackageChanged(String orderNumber, String packageNumber, String status) {
     }
@@ -105,6 +109,46 @@ public class Sagas {
             log.info("{} is confirmed", order.orderNumber());
         }
     }
+
+    // ---- the way back
+
+    boolean isUndoing(DeliveryOrder order) {
+        return sagas.isUndoing(order.orderId());
+    }
+
+    List<String> stepsToUndo(DeliveryOrder order) {
+        return sagas.stepsToUndo(order.orderId());
+    }
+
+    @Transactional
+    void undoStarts(DeliveryOrder order, String step) {
+        sagas.waitFor(order.orderId(), RESERVATION);
+        sagas.countUndoAttempt(order.orderId(), step);
+    }
+
+    @Transactional
+    void undoFailed(DeliveryOrder order, String step, String error) {
+        sagas.saveUndoError(order.orderId(), step, error)
+                .ifPresent(attempts -> sagas.waitFor(order.orderId(), RetryDelay.afterAttempt(attempts)));
+    }
+
+    @Transactional
+    void stepIsUndone(DeliveryOrder order, String step) {
+        if (sagas.finishUndo(order.orderId(), step)) {
+            send("saga.step.changed", order.orderId(), new StepChanged(order.orderNumber(), step, "UNDONE", null));
+        }
+    }
+
+    /** Only now the client sees the reason, because now the order is cancelled everywhere. */
+    @Transactional
+    void reject(DeliveryOrder order) {
+        sagas.reject(order.orderId()).ifPresent(reason -> {
+            send("order.rejected", order.orderId(), new OrderRejected(order.orderNumber(), reason));
+            log.info("{} is rejected: {}", order.orderNumber(), reason);
+        });
+    }
+
+    // ---- events of the warehouse
 
     /** The warehouse packed the package or loaded it. This can happen before the saga is confirmed. */
     @Transactional

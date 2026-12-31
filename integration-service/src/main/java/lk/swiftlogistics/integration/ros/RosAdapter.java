@@ -52,4 +52,14 @@ class RosAdapter implements SagaStep {
             throw new StepRefusedException(refused.getResponseBodyAs(ProblemDetail.class).getDetail());
         }
     }
+
+    /** The ROS answers with an empty list when it does not know the order. */
+    @Override
+    public void undo(DeliveryOrder order) {
+        Stop[] stops = ros.get().uri("/v1/stops?orderNumber={orderNumber}", order.orderNumber())
+                .retrieve().body(Stop[].class);
+        for (Stop stop : stops) {
+            ros.delete().uri("/v1/stops/{stopId}", stop.stopId()).retrieve().toBodilessEntity();
+        }
+    }
 }

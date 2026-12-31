@@ -41,4 +41,20 @@ class WmsAdapter implements SagaStep {
             throw new UncheckedIOException(problem);
         }
     }
+
+    @Override
+    public void undo(DeliveryOrder order) {
+        try {
+            WmsMessage found = wms.ask(WmsMessage.of("QUERY").with("order", order.orderNumber()));
+            if (found.type().equals("REFUSED") && found.get("code").equals("UNKNOWN_PACKAGE")) {
+                return;
+            }
+            WmsMessage answer = wms.ask(WmsMessage.of("CANCEL").with("package", found.get("package")));
+            if (!answer.type().equals("OK")) {
+                throw new IOException("The WMS answered " + answer.toText());
+            }
+        } catch (IOException problem) {
+            throw new UncheckedIOException(problem);
+        }
+    }
 }

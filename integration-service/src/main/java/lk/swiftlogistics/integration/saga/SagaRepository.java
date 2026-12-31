@@ -49,7 +49,7 @@ class SagaRepository {
         return jdbc.sql("""
                         WITH due AS (
                             SELECT order_id FROM saga
-                            WHERE status = 'RUNNING' AND next_attempt_at <= now()
+                            WHERE status IN ('RUNNING', 'UNDOING') AND next_attempt_at <= now()
                             ORDER BY next_attempt_at
                             LIMIT :limit
                             FOR UPDATE SKIP LOCKED
@@ -87,6 +87,24 @@ class SagaRepository {
                 .param("orderId", orderId)
                 .param("reason", reason)
                 .update();
+    }
+
+    boolean isUndoing(UUID orderId) {
+        return jdbc.sql("SELECT status = 'UNDOING' FROM saga WHERE order_id = :orderId")
+                .param("orderId", orderId)
+                .query(Boolean.class)
+                .single();
+    }
+
+    /** Returns the reason, or nothing when the saga was rejected before. */
+    Optional<String> reject(UUID orderId) {
+        return jdbc.sql("""
+                        UPDATE saga SET status = 'REJECTED' WHERE order_id = :orderId AND status = 'UNDOING'
+                        RETURNING reject_reason
+                        """)
+                .param("orderId", orderId)
+                .query(String.class)
+                .optional();
     }
 
     Optional<UUID> findOrderId(String orderNumber) {
@@ -157,6 +175,49 @@ class SagaRepository {
                 .param("orderId", orderId)
                 .param("step", step)
                 .param("reason", reason)
+                .update() == 1;
+    }
+
+    /**
+     * Every step that was started, also the one that was refused. An earlier attempt of this step can be saved
+     * in the other system, although its answer was lost.
+     */
+    List<String> stepsToUndo(UUID orderId) {
+        return jdbc.sql("SELECT step FROM saga_step WHERE order_id = :orderId AND status <> 'UNDONE'")
+                .param("orderId", orderId)
+                .query(String.class)
+                .list();
+    }
+
+    void countUndoAttempt(UUID orderId, String step) {
+        jdbc.sql("UPDATE saga_step SET undo_attempts = undo_attempts + 1 WHERE order_id = :orderId AND step = :step")
+                .param("orderId", orderId)
+                .param("step", step)
+                .update();
+    }
+
+    /** Returns the number of undo attempts until now, or nothing when the step is already undone. */
+    Optional<Integer> saveUndoError(UUID orderId, String step, String error) {
+        return jdbc.sql("""
+                        UPDATE saga_step SET last_error = left(:error, 500)
+                        WHERE order_id = :orderId AND step = :step AND status <> 'UNDONE'
+                        RETURNING undo_attempts
+                        """)
+                .param("orderId", orderId)
+                .param("step", step)
+                .param("error", error)
+                .query(Integer.class)
+                .optional();
+    }
+
+    /** Returns false when the step was undone before. */
+    boolean finishUndo(UUID orderId, String step) {
+        return jdbc.sql("""
+                        UPDATE saga_step SET status = 'UNDONE', last_error = NULL
+                        WHERE order_id = :orderId AND step = :step AND status <> 'UNDONE'
+                        """)
+                .param("orderId", orderId)
+                .param("step", step)
                 .update() == 1;
     }
 

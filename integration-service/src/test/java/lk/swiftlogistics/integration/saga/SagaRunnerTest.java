@@ -20,6 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import lk.swiftlogistics.integration.IntegrationTest;
 import lk.swiftlogistics.integration.SimulatorProcess;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -58,6 +59,11 @@ class SagaRunnerTest {
         waitUntilConfirmed(order);
     }
 
+    @AfterEach
+    void repair() {
+        steps.forEach(step -> simulator.turn(step.name(), "NORMAL"));
+    }
+
     @Test
     void anOrderReachesAllThreeSystems() {
         DeliveryOrder order = newOrder();
@@ -81,9 +87,7 @@ class SagaRunnerTest {
         List<String> events = eventsOf(order);
         assertThat(events).hasSize(7).extracting(event -> JsonPath.<Integer>read(event, "$.sequence"))
                 .doesNotHaveDuplicates();
-        assertThat(events.subList(0, 6)).extracting(event ->
-                        JsonPath.read(event, "$.data.step") + " " + JsonPath.read(event, "$.data.status"))
-                .containsExactly("CMS RUNNING", "CMS DONE", "WMS RUNNING", "WMS DONE", "ROS RUNNING", "ROS DONE");
+        assertThat(changesOf(order)).containsExactly("CMS RUNNING", "CMS DONE", "WMS RUNNING", "WMS DONE", "ROS RUNNING", "ROS DONE");
         assertThat(JsonPath.<String>read(events.getLast(), "$.type")).isEqualTo("order.confirmed");
         for (String event : events) {
             assertThat(problemsWithTheContract(event)).isEmpty();
@@ -158,18 +162,73 @@ class SagaRunnerTest {
 
     // ---- refused orders
 
+    private static final List<String> ALL_CHANGES_OF_A_REFUSED_ORDER = List.of(
+            "CMS RUNNING", "CMS DONE", "WMS RUNNING", "WMS DONE", "ROS RUNNING", "ROS REFUSED",
+            "ROS UNDONE", "WMS UNDONE", "CMS UNDONE");
+
     @Test
-    void aRefusedOrderIsNotTriedAgain() throws IOException {
+    void anOrderThatTheRosRefusesIsUndoneInReverseOrder() throws IOException {
         DeliveryOrder london = newOrder(51.5);
 
         sagas.start(london);
 
-        await().atMost(LIMIT).until(() -> statusOf(london).equals("UNDOING"));
-        assertThat(rejectReasonOf(london)).isEqualTo("The address is outside the delivery area");
-        assertThat(stepsOf(london)).filteredOn(step -> step.step().equals("ROS"))
-                .containsExactly(new Step("ROS", "REFUSED", 1, null));
-        assertThat(problemsWithTheContract(eventsOf(london).getLast())).isEmpty();
-        assertThat(JsonPath.<String>read(eventsOf(london).getLast(), "$.data.status")).isEqualTo("REFUSED");
+        waitUntilRejected(london);
+        assertThat(stepsOf(london)).hasSize(3).allMatch(step -> step.status().equals("UNDONE") && step.attempts() == 1);
+        assertThat(changesOf(london)).isEqualTo(ALL_CHANGES_OF_A_REFUSED_ORDER);
+        String last = eventsOf(london).getLast();
+        assertThat(JsonPath.<String>read(last, "$.type")).isEqualTo("order.rejected");
+        assertThat(JsonPath.<String>read(last, "$.data.reason")).isEqualTo("The address is outside the delivery area");
+        for (String event : eventsOf(london)) {
+            assertThat(problemsWithTheContract(event)).isEmpty();
+        }
+        await().atMost(LIMIT).until(() -> unsentEventsOf(london) == 0);
+    }
+
+    /** The ROS saved the first attempt, but we do not know it. So the refused step must be undone too. */
+    @Test
+    void aStopWhoseAnswerWasLostIsAlsoRemoved() {
+        DeliveryOrder order = newOrder();
+        simulator.turn("ROS", "LOSE_ANSWER");
+        sagas.start(order);
+        await().atMost(LIMIT).until(() -> hasFailed(order, "ROS"));
+        nextAttempt(order, "now() + interval '1 hour'");
+        simulator.turn("ROS", "REFUSE");
+        assertThat(simulator.stopsOf(order.orderNumber())).contains("STOP-");
+
+        nextAttempt(order, "now()");
+
+        waitUntilRejected(order);
+        assertThat(simulator.stopsOf(order.orderNumber())).isEqualTo("[]");
+    }
+
+    /** We play the copy that crashes: the WMS has cancelled the package, but this is not saved. */
+    @Test
+    void afterACrashTheUndoContinues() {
+        DeliveryOrder order = refusedOrderThatWaits();
+        sagas.undoStarts(order, "ROS");
+        sagas.stepIsUndone(order, "ROS");
+        sagas.undoStarts(order, "WMS");
+        steps.get(1).undo(order);
+
+        nextAttempt(order, "now()");
+
+        waitUntilRejected(order);
+        assertThat(changesOf(order)).isEqualTo(ALL_CHANGES_OF_A_REFUSED_ORDER);
+    }
+
+    @Test
+    void anUndoThatFailsIsTriedAgainUntilItWorks() {
+        DeliveryOrder order = refusedOrderThatWaits();
+        simulator.turn("WMS", "DOWN");
+        nextAttempt(order, "now()");
+
+        await().atMost(LIMIT).until(() -> undoAttemptsOf(order, "WMS") > 1);
+        assertThat(statusOf(order)).isEqualTo("UNDOING");
+        assertThat(changesOf(order)).as("the CMS waits for the WMS").endsWith("ROS UNDONE");
+
+        simulator.turn("WMS", "NORMAL");
+        waitUntilRejected(order);
+        assertThat(changesOf(order)).isEqualTo(ALL_CHANGES_OF_A_REFUSED_ORDER);
     }
 
     // ---- more than one copy of the service
@@ -212,9 +271,45 @@ class SagaRunnerTest {
                 .query(String.class).single();
     }
 
-    private String rejectReasonOf(DeliveryOrder order) {
-        return jdbc.sql("SELECT reject_reason FROM saga WHERE order_id = :id").param("id", order.orderId())
-                .query(String.class).single();
+    /** The CMS and the WMS have this order, the ROS refused it, and the runner does not touch it yet. */
+    private DeliveryOrder refusedOrderThatWaits() {
+        DeliveryOrder order = newOrder(51.5);
+        transaction.executeWithoutResult(status -> {
+            repository.insert(order);
+            nextAttempt(order, "now() + interval '1 hour'");
+        });
+        for (SagaStep step : steps.subList(0, 2)) {
+            sagas.stepStarts(order, step.name());
+            sagas.stepIsDone(order, step.name(), step.execute(order));
+        }
+        sagas.stepStarts(order, "ROS");
+        transaction.executeWithoutResult(status -> {
+            sagas.stepRefused(order, "ROS", "The address is outside the delivery area");
+            nextAttempt(order, "now() + interval '1 hour'");
+        });
+        return order;
+    }
+
+    private void waitUntilRejected(DeliveryOrder order) {
+        await().atMost(LIMIT).until(() -> statusOf(order).equals("REJECTED"));
+    }
+
+    private boolean hasFailed(DeliveryOrder order, String step) {
+        return jdbc.sql("SELECT count(last_error) FROM saga_step WHERE order_id = :id AND step = :step")
+                .param("id", order.orderId()).param("step", step).query(Integer.class).single() == 1;
+    }
+
+    private int undoAttemptsOf(DeliveryOrder order, String step) {
+        return jdbc.sql("SELECT undo_attempts FROM saga_step WHERE order_id = :id AND step = :step")
+                .param("id", order.orderId()).param("step", step).query(Integer.class).single();
+    }
+
+    /** For example "CMS RUNNING", in the order in which they happened. */
+    private List<String> changesOf(DeliveryOrder order) {
+        return eventsOf(order).stream()
+                .filter(event -> JsonPath.read(event, "$.type").equals("saga.step.changed"))
+                .map(event -> JsonPath.read(event, "$.data.step") + " " + JsonPath.read(event, "$.data.status"))
+                .toList();
     }
 
     private List<Step> stepsOf(DeliveryOrder order) {

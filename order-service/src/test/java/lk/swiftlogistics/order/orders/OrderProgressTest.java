@@ -98,6 +98,22 @@ class OrderProgressTest {
     }
 
     @Test
+    void theClientSeesWhyAnOrderIsRejectedAndThisIsFinal() throws IOException {
+        send("saga.step.changed", 2, "\"step\": \"ROS\", \"status\": \"REFUSED\"");
+        waitForStatus("PROCESSING");
+        assertThat(order()).doesNotContain("rejectionReason");
+
+        send("order.rejected", 11, "\"reason\": \"The address is outside the delivery area\"");
+        waitForStatus("REJECTED");
+        send("package.status.changed", 7, "\"packageNumber\": \"PKG-1\", \"status\": \"READY\"");
+        waitForEvents(3);
+
+        assertThat(status()).isEqualTo("REJECTED");
+        assertThat(JsonPath.<String>read(order(), "$.rejectionReason"))
+                .isEqualTo("The address is outside the delivery area");
+    }
+
+    @Test
     void theSameEventTwiceIsSavedOnce() throws IOException {
         String event = send("saga.step.changed", 2, "\"step\": \"CMS\", \"status\": \"RUNNING\"");
         waitForEvents(1);
@@ -128,6 +144,7 @@ class OrderProgressTest {
         waitForStatus("READY");
         String unknownStatus = event.replace("READY", "STOLEN");
         String noReferences = event.replace("package.status.changed", "order.confirmed");
+        String noReason = event.replace("package.status.changed", "order.rejected");
         String unknownOrder = event.replace(orderId, UUID.randomUUID().toString())
                 .replace(JsonPath.read(event, "$.eventId"), UUID.randomUUID().toString());
 
@@ -135,6 +152,8 @@ class OrderProgressTest {
         assertThat(deadLetter(LIMIT.toMillis())).isEqualTo(unknownStatus);
         sendRaw("order.confirmed", noReferences);
         assertThat(deadLetter(LIMIT.toMillis())).isEqualTo(noReferences);
+        sendRaw("order.rejected", noReason);
+        assertThat(deadLetter(LIMIT.toMillis())).isEqualTo(noReason);
         sendRaw("package.status.changed", unknownOrder);
         assertThat(deadLetter(LIMIT.toMillis())).isEqualTo(unknownOrder);
     }
@@ -175,8 +194,12 @@ class OrderProgressTest {
         await().atMost(LIMIT).until(() -> savedEvents() == count);
     }
 
+    private String order() {
+        return bodyOf(mvc.get().uri("/api/v1/orders/" + orderId).cookie(client).exchange());
+    }
+
     private String status() {
-        return JsonPath.read(bodyOf(mvc.get().uri("/api/v1/orders/" + orderId).cookie(client).exchange()), "$.status");
+        return JsonPath.read(order(), "$.status");
     }
 
     private long savedEvents() {

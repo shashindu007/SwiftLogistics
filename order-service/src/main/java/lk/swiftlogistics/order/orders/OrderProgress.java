@@ -5,7 +5,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Moves an order forward when integration-service reports something new. */
+/** Changes the status of an order when integration-service reports something new. */
 @Service
 class OrderProgress {
 
@@ -25,6 +25,9 @@ class OrderProgress {
         }
         if (event.type().equals(IntegrationEvent.ORDER_CONFIRMED)) {
             orders.saveReferences(event.orderId(), event.data().references());
+        }
+        if (event.type().equals(IntegrationEvent.ORDER_REJECTED)) {
+            orders.saveRejectionReason(event.orderId(), event.data().reason());
         }
         OrderStatus next = event.orderStatus();
         if (orders.lockStatus(event.orderId()).canMoveTo(next)) {

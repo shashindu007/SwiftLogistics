@@ -32,6 +32,7 @@ class IntegrationEventQueue {
                 BindingBuilder.bind(dead).to(deadLetters).with(DEAD_NAME),
                 eventsOfType(IntegrationEvent.STEP_CHANGED, queue, eventsExchange),
                 eventsOfType(IntegrationEvent.ORDER_CONFIRMED, queue, eventsExchange),
+                eventsOfType(IntegrationEvent.ORDER_REJECTED, queue, eventsExchange),
                 eventsOfType(IntegrationEvent.PACKAGE_CHANGED, queue, eventsExchange));
     }
 

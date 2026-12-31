@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "order.rejected, version 1",
+  "description": "One system refused the order, and the order is cancelled in all other systems. Sent once for each rejected order by integration-service to the exchange swift.events with the routing key order.rejected. It is always the last event of the saga. The same event can arrive more than once, always with the same eventId, and events can arrive in the wrong order. A reader must ignore fields that it does not know.",
+  "type": "object",
+  "required": ["eventId", "type", "version", "occurredAt", "orderId", "sequence", "data"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "type": { "const": "order.rejected" },
+    "version": { "const": 1 },
+    "occurredAt": { "type": "string", "format": "date-time", "description": "UTC" },
+    "orderId": { "type": "string", "format": "uuid" },
+    "sequence": { "type": "integer", "minimum": 2, "description": "Counts the events of one order. Number 1 is order.received." },
+    "data": {
+      "type": "object",
+      "required": ["orderNumber", "reason"],
+      "properties": {
+        "orderNumber": { "type": "string", "pattern": "^ORD-[0-9]+$" },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 500, "description": "Why the system refused the order. The client can read it." }
+      }
+    }
+  }
+}

@@ -17,7 +17,7 @@
       "properties": {
         "orderNumber": { "type": "string", "pattern": "^ORD-[0-9]+$" },
         "step": { "enum": ["CMS", "WMS", "ROS"] },
-        "status": { "enum": ["RUNNING", "DONE", "REFUSED"], "description": "RUNNING is sent only for the first try. REFUSED: the system does not accept the order." },
+        "status": { "enum": ["RUNNING", "DONE", "REFUSED", "UNDONE"], "description": "RUNNING is sent only for the first try. REFUSED: the system does not accept the order. UNDONE: the order is cancelled in this system." },
         "reference": { "type": "string", "maxLength": 50, "description": "The number that the other system gave to the order." }
       },
       "if": { "properties": { "status": { "const": "DONE" } } },

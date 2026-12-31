@@ -1,7 +1,7 @@
 package lk.swiftlogistics.integration.saga;
 
 /**
- * One step of the saga: bring the order to one other system.
+ * One step of the saga: bring the order to one other system, or cancel it there.
  * The saga does not know which system is behind a step. So a new system needs only a new class.
  */
 public interface SagaStep {
@@ -17,4 +17,11 @@ public interface SagaStep {
      *                              Every other exception means: it can work later.
      */
     String execute(DeliveryOrder order);
+
+    /**
+     * Cancels the order in the other system. When this system does not know the order, there is nothing to do.
+     * It asks with the order number, because we have no reference when the answer of "execute" was lost.
+     * It can be called more than once for the same order. Every exception means: it can work later.
+     */
+    void undo(DeliveryOrder order);
 }

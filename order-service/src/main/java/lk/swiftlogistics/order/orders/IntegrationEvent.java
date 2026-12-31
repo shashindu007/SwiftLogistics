@@ -17,10 +17,11 @@ record IntegrationEvent(
 
     static final String STEP_CHANGED = "saga.step.changed";
     static final String ORDER_CONFIRMED = "order.confirmed";
+    static final String ORDER_REJECTED = "order.rejected";
     static final String PACKAGE_CHANGED = "package.status.changed";
 
     /** Each type of event fills only some of these fields. */
-    record Data(String status, Map<String, String> references) {
+    record Data(String status, Map<String, String> references, String reason) {
     }
 
     /** Finds content that we cannot use, before we change anything. */
@@ -30,6 +31,9 @@ record IntegrationEvent(
                 && (data.references == null || !data.references.keySet().containsAll(Set.of("CMS", "WMS", "ROS")))) {
             throw new IllegalArgumentException("A reference is missing");
         }
+        if (type.equals(ORDER_REJECTED) && (data.reason == null || data.reason.isBlank())) {
+            throw new IllegalArgumentException("The reason is missing");
+        }
     }
 
     /** The status that an order has after this event. */
@@ -37,6 +41,7 @@ record IntegrationEvent(
         return switch (type) {
             case STEP_CHANGED -> OrderStatus.PROCESSING;
             case ORDER_CONFIRMED -> OrderStatus.CONFIRMED;
+            case ORDER_REJECTED -> OrderStatus.REJECTED;
             case PACKAGE_CHANGED -> switch (data.status) {
                 case "READY" -> OrderStatus.READY;
                 case "LOADED" -> OrderStatus.OUT_FOR_DELIVERY;

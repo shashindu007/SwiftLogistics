@@ -13,7 +13,7 @@ class OrderRepository {
 
     private static final String ORDER_COLUMNS = """
             id, order_number, product, quantity, weight_grams, recipient_name, address,
-            latitude, longitude, priority, note, status, created_at
+            latitude, longitude, priority, note, status, rejection_reason, created_at
             """;
 
     /** The owner check. An operator sees every order, and everybody else sees only their own. */
@@ -130,6 +130,13 @@ class OrderRepository {
                 .param("cms", references.get("CMS"))
                 .param("wms", references.get("WMS"))
                 .param("ros", references.get("ROS"))
+                .update();
+    }
+
+    void saveRejectionReason(UUID id, String reason) {
+        jdbc.sql("UPDATE client_order SET rejection_reason = :reason WHERE id = :id")
+                .param("id", id)
+                .param("reason", reason)
                 .update();
     }
 

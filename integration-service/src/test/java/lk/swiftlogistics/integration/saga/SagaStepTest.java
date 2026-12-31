@@ -95,6 +95,21 @@ class SagaStepTest {
                 .isInstanceOf(StepRefusedException.class).hasMessageNotContaining("No reason was given");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"CMS", "WMS", "ROS"})
+    void undoIsSafeToRepeatAndNeedsNoReference(String system) {
+        DeliveryOrder order = newOrder();
+        step(system).undo(order); // This system has never heard of the order.
+
+        step(system).execute(order);
+        step(system).undo(order);
+        step(system).undo(order);
+
+        simulator.turn(system, "DOWN");
+        assertThat(catchThrowable(() -> step(system).undo(order))).as("the order can still be there")
+                .isInstanceOf(RuntimeException.class);
+    }
+
     @Test
     void aStoppedSystemIsATemporaryErrorAndWorksAgainLater() {
         simulator.stop();

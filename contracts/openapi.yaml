@@ -286,11 +286,15 @@ components:
             orderNumber: { type: string, examples: [ORD-1042] }
             status:
               type: string
-              enum: [RECEIVED, PROCESSING, CONFIRMED, READY, OUT_FOR_DELIVERY]
+              enum: [RECEIVED, PROCESSING, CONFIRMED, READY, OUT_FOR_DELIVERY, REJECTED]
               description: >
                 RECEIVED: the order is saved. PROCESSING: the CMS, the WMS and the ROS are getting it.
                 CONFIRMED: all three have it. READY: the warehouse has packed it.
                 OUT_FOR_DELIVERY: it is on the vehicle. An order only moves forward.
+                REJECTED: one system refused the order, and it is cancelled everywhere. This never changes again.
+            rejectionReason:
+              type: string
+              description: Only when the status is REJECTED
             createdAt: { type: string, format: date-time }
 
     Problem:
