@@ -11,7 +11,8 @@ RabbitMQ, with these rules:
 - `order-service` sends to the topic exchange `swift.events`. The routing key is the type of the event, for example `order.received`. It does not know who reads the event.
 - Each reader creates its own queue. `integration-service` has `integration.order-received`.
 - The queue is a quorum queue. RabbitMQ writes each message to disk before it says "ok".
-- A message that fails too often goes to `integration.order-received.dead`. So one broken message cannot block the others, and it is not lost.
+- A message with broken content goes to `integration.order-received.dead`. So it cannot block the others, and it is not lost.
+- `integration-service` decides which message is broken. For every other error, for example when its database is down, the message goes back to the queue and comes again, without a limit. RabbitMQ does not count these tries.
 
 ## Other options
 

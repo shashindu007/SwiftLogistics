@@ -4,6 +4,13 @@ spring:
   config:
     # For local work: reads the .env file in the project folder. Real environment variables win over it.
     import: "optional:file:../.env[.properties],optional:file:.env[.properties]"
+  datasource:
+    url: ${INTEGRATION_DB_URL:jdbc:postgresql://localhost:5434/integration}
+    username: integration_app
+    password: ${INTEGRATION_DB_PASSWORD}
+    hikari:
+      # When the database is down, fail after 3 seconds. The default is 30 seconds.
+      connection-timeout: 3000
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     username: ${RABBITMQ_USER}

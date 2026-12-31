@@ -1,13 +1,11 @@
 package lk.swiftlogistics.integration.events;
 
-import org.springframework.amqp.core.AmqpAdmin;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
 import org.springframework.amqp.core.DirectExchange;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.QueueBuilder;
 import org.springframework.amqp.core.TopicExchange;
-import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -32,7 +30,8 @@ class QueueConfig {
     }
 
     /**
-     * A message that fails too often goes to the dead letter queue. Without this, RabbitMQ deletes it.
+     * A broken message goes to the dead letter queue. Without this, RabbitMQ deletes it.
+     * {@link OrderReceivedListener} decides which message is broken.
      * At-least-once means: it leaves this queue only after the dead letter queue has it. It needs reject-publish.
      * The settings are here from the start, because an existing queue cannot get other settings.
      */
@@ -60,11 +59,5 @@ class QueueConfig {
     @Bean
     Binding orderReceivedDeadBinding(Queue orderReceivedDeadQueue, DirectExchange deadLetterExchange) {
         return BindingBuilder.bind(orderReceivedDeadQueue).to(deadLetterExchange).with(ORDER_RECEIVED_DEAD_QUEUE);
-    }
-
-    /** Spring creates queues only when a connection opens. No code here reads a queue yet, so we do it at startup. */
-    @Bean
-    ApplicationRunner createQueuesAtStartup(AmqpAdmin rabbitAdmin) {
-        return args -> rabbitAdmin.initialize();
     }
 }
