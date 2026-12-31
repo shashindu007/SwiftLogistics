@@ -1,0 +1,52 @@
+package lk.swiftlogistics.order.orders;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.json.JsonMapper;
+
+@Service
+class OrderService {
+
+    private final OrderRepository orders;
+    private final JsonMapper json;
+
+    OrderService(OrderRepository orders, JsonMapper json) {
+        this.orders = orders;
+        this.json = json;
+    }
+
+    /** The key and the order are saved together. If one of them fails, nothing is saved. */
+    @Transactional
+    Order submit(UUID ownerId, String idempotencyKey, NewOrderRequest request) {
+        String requestHash = hash(request);
+        Optional<UUID> newOrderId = orders.saveKey(ownerId, idempotencyKey, requestHash);
+        if (newOrderId.isPresent()) {
+            return orders.insert(newOrderId.get(), ownerId, request);
+        }
+
+        OrderRepository.UsedKey usedKey = orders.findKey(ownerId, idempotencyKey);
+        if (!usedKey.requestHash().equals(requestHash)) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT,
+                    "This Idempotency-Key was already used for another order");
+        }
+        return orders.get(usedKey.orderId());
+    }
+
+    /** Equal requests have equal hashes. So we can compare requests without saving all their content again. */
+    private String hash(NewOrderRequest request) {
+        try {
+            byte[] content = json.writeValueAsString(request).getBytes(StandardCharsets.UTF_8);
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("Every Java version has SHA-256", e);
+        }
+    }
+}

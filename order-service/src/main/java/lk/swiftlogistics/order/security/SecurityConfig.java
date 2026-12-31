@@ -44,6 +44,7 @@ class SecurityConfig {
                         .requestMatchers("/actuator/health/**").permitAll()
                         .requestMatchers(HttpMethod.POST, PUBLIC_PATHS.toArray(String[]::new)).permitAll()
                         .requestMatchers("/api/v1/drivers/**").hasRole("OPERATOR")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/orders").hasRole("CLIENT")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(tokens -> tokens
                         .bearerTokenResolver(this::readToken)

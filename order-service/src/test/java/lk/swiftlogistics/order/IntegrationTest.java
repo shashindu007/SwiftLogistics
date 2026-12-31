@@ -17,7 +17,7 @@ import org.springframework.context.annotation.Import;
         "OPERATOR_PASSWORD=" + IntegrationTest.OPERATOR_PASSWORD
 })
 @AutoConfigureMockMvc
-@Import(TestContainers.class)
+@Import({TestContainers.class, TestUsers.class})
 public @interface IntegrationTest {
 
     String OPERATOR_EMAIL = "operator@test.lk";

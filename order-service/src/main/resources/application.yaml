@@ -11,6 +11,12 @@ spring:
     hikari:
       # When the database is down, fail after 3 seconds. The default is 30 seconds.
       connection-timeout: 3000
+  jackson:
+    # Fields without a value are left out of the answer.
+    default-property-inclusion: non_null
+    deserialization:
+      # Without this, a quantity of 2.7 is silently saved as 2.
+      accept-float-as-int: false
 
 server:
   port: 8080
