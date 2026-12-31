@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "saga.step.changed, version 1",
+  "description": "integration-service started or finished one step of an order. Sent to the exchange swift.events with the routing key saga.step.changed. The same event can arrive more than once, always with the same eventId, and events can arrive in the wrong order. A reader must ignore fields that it does not know.",
+  "type": "object",
+  "required": ["eventId", "type", "version", "occurredAt", "orderId", "sequence", "data"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "type": { "const": "saga.step.changed" },
+    "version": { "const": 1 },
+    "occurredAt": { "type": "string", "format": "date-time", "description": "UTC" },
+    "orderId": { "type": "string", "format": "uuid" },
+    "sequence": { "type": "integer", "minimum": 2, "description": "Counts the events of one order. Number 1 is order.received." },
+    "data": {
+      "type": "object",
+      "required": ["orderNumber", "step", "status"],
+      "properties": {
+        "orderNumber": { "type": "string", "pattern": "^ORD-[0-9]+$" },
+        "step": { "enum": ["CMS", "WMS", "ROS"] },
+        "status": { "enum": ["RUNNING", "DONE"], "description": "RUNNING is sent only for the first try." },
+        "reference": { "type": "string", "maxLength": 50, "description": "The number that the other system gave to the order." }
+      },
+      "if": { "properties": { "status": { "const": "DONE" } } },
+      "then": { "required": ["reference"] }
+    }
+  }
+}

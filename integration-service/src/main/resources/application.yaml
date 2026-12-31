@@ -16,6 +16,15 @@ spring:
     username: ${RABBITMQ_USER}
     password: ${RABBITMQ_PASSWORD}
     connection-timeout: 3s
+    # RabbitMQ answers for each message: did it take the message, and did a queue want it?
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      # Without this, a message that no queue wants is deleted without a word.
+      mandatory: true
+  jackson:
+    # Fields without a value are left out of the events.
+    default-property-inclusion: non_null
   http:
     # For the CMS and the ROS. Without limits, one slow system could stop our work forever.
     clients:

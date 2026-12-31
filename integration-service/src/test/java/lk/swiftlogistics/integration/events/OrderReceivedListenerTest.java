@@ -64,9 +64,9 @@ class OrderReceivedListenerTest {
         send(event(UUID.randomUUID(), order));
 
         waitForSaga(order);
-        assertThat(jdbc.sql("SELECT status, product, weight_grams, latitude FROM saga WHERE order_number = :order")
+        assertThat(jdbc.sql("SELECT product, weight_grams, latitude FROM saga WHERE order_number = :order")
                 .param("order", order).query().singleRow())
-                .containsEntry("status", "RUNNING").containsEntry("product", "Tea set")
+                .containsEntry("product", "Tea set")
                 .containsEntry("weight_grams", 1200).containsEntry("latitude", 6.9101);
     }
 

@@ -1,5 +1,9 @@
 package lk.swiftlogistics.integration;
 
+import org.springframework.amqp.core.Binding;
+import org.springframework.amqp.core.BindingBuilder;
+import org.springframework.amqp.core.Queue;
+import org.springframework.amqp.core.TopicExchange;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
@@ -21,6 +25,17 @@ class TestContainers {
     @ServiceConnection
     RabbitMQContainer rabbitMq() {
         return new RabbitMQContainer("rabbitmq:4.4.2-management-alpine");
+    }
+
+    /** Plays the queue of order-service. The # stands for every event of this service. */
+    @Bean
+    Queue testQueue() {
+        return new Queue("test.integration-events");
+    }
+
+    @Bean
+    Binding testBinding(Queue testQueue, TopicExchange eventsExchange) {
+        return BindingBuilder.bind(testQueue).to(eventsExchange).with("#");
     }
 
     @Bean
