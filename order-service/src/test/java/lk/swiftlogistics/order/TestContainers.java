@@ -1,9 +1,14 @@
 package lk.swiftlogistics.order;
 
+import org.springframework.amqp.core.Binding;
+import org.springframework.amqp.core.BindingBuilder;
+import org.springframework.amqp.core.Queue;
+import org.springframework.amqp.core.TopicExchange;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.rabbitmq.RabbitMQContainer;
 
 @TestConfiguration(proxyBeanMethods = false)
 class TestContainers {
@@ -13,5 +18,22 @@ class TestContainers {
     @ServiceConnection
     PostgreSQLContainer postgres() {
         return new PostgreSQLContainer("postgres:18.7");
+    }
+
+    @Bean
+    @ServiceConnection
+    RabbitMQContainer rabbitMq() {
+        return new RabbitMQContainer("rabbitmq:4.4.2-management-alpine");
+    }
+
+    /** Plays the queue of integration-service. */
+    @Bean
+    Queue testQueue() {
+        return new Queue("test.order-received");
+    }
+
+    @Bean
+    Binding testBinding(Queue testQueue, TopicExchange eventsExchange) {
+        return BindingBuilder.bind(testQueue).to(eventsExchange).with("order.received");
     }
 }

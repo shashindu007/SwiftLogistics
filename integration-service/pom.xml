@@ -13,6 +13,26 @@
   <artifactId>integration-service</artifactId>
   <name>Integration service</name>
 
+  <dependencies>
+    <!-- RabbitMQ. The similar name spring-boot-starter-amqp is another library. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-rabbitmq</artifactId>
+    </dependency>
+
+    <!-- Tests use a real RabbitMQ in a container. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-testcontainers</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers-rabbitmq</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
   <build>
     <plugins>
       <plugin>

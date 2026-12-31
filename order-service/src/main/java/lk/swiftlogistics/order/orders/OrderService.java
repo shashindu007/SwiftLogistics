@@ -6,6 +6,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Optional;
 import java.util.UUID;
+import lk.swiftlogistics.order.outbox.Outbox;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,20 +17,24 @@ import tools.jackson.databind.json.JsonMapper;
 class OrderService {
 
     private final OrderRepository orders;
+    private final Outbox outbox;
     private final JsonMapper json;
 
-    OrderService(OrderRepository orders, JsonMapper json) {
+    OrderService(OrderRepository orders, Outbox outbox, JsonMapper json) {
         this.orders = orders;
+        this.outbox = outbox;
         this.json = json;
     }
 
-    /** The key and the order are saved together. If one of them fails, nothing is saved. */
+    /** The key, the order and its event are saved together. If one of them fails, nothing is saved. */
     @Transactional
     Order submit(UUID ownerId, String idempotencyKey, NewOrderRequest request) {
         String requestHash = hash(request);
         Optional<UUID> newOrderId = orders.saveKey(ownerId, idempotencyKey, requestHash);
         if (newOrderId.isPresent()) {
-            return orders.insert(newOrderId.get(), ownerId, request);
+            Order order = orders.insert(newOrderId.get(), ownerId, request);
+            outbox.add(OrderReceived.TYPE, order.id(), OrderReceived.from(order, ownerId));
+            return order;
         }
 
         OrderRepository.UsedKey usedKey = orders.findKey(ownerId, idempotencyKey);

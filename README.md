@@ -98,6 +98,28 @@ The dashed boxes are external systems. They are simulated in this project.
 | Testing | JUnit, Testcontainers |
 | DevOps | Docker Compose, GitHub Actions, Caddy |
 
+## How to run
+
+You need Java and Docker.
+
+1. Copy `.env.example` to `.env` and change every password.
+2. Start PostgreSQL and RabbitMQ:
+
+   ```bash
+   docker compose up -d --wait
+   ```
+
+3. Start each service in its own terminal:
+
+   ```bash
+   ./mvnw -pl integration-service spring-boot:run
+   ./mvnw -pl order-service spring-boot:run
+   ```
+
+4. Check that it works: `http://localhost:8080/actuator/health/readiness` shows `UP`.
+
+The API is described in [contracts/openapi.yaml](contracts/openapi.yaml). Run the tests with `./mvnw verify`. On Windows, use `.\mvnw.cmd`.
+
 ## About
 
 This project is based on a case study from the Middleware Architecture course at the University of Colombo School of Computing. Swift Logistics is a fictional company.
