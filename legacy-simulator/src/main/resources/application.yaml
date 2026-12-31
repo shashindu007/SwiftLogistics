@@ -1,6 +1,24 @@
 spring:
   application:
     name: legacy-simulator
+  config:
+    # For local work: reads the .env file in the project folder. Real environment variables win over it.
+    import: "optional:file:../.env[.properties],optional:file:.env[.properties]"
+  mvc:
+    problemdetails:
+      # Errors of the ROS use the application/problem+json format.
+      enabled: true
+  webservices:
+    # The address of the CMS: http://localhost:8082/cms
+    path: /cms
 
 server:
   port: 8082
+
+ros:
+  api-key: ${ROS_API_KEY}
+
+wms:
+  port: 8083
+  # How long the warehouse needs to pack a package.
+  ready-after: 3s

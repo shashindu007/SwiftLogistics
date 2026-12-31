@@ -1,0 +1,106 @@
+package lk.swiftlogistics.integration.saga;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import lk.swiftlogistics.integration.outbox.Outbox;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * A saga is the way of one order through the CMS, the WMS and the ROS.
+ * This class saves each change of a saga together with its event. {@link SagaRunner} does the work.
+ */
+@Service
+public class Sagas {
+
+    private static final Logger log = LoggerFactory.getLogger(Sagas.class);
+
+    /** The data of the event saga.step.changed. */
+    private record StepChanged(String orderNumber, String step, String status, String reference) {
+    }
+
+    /** The data of the event order.confirmed. */
+    private record OrderConfirmed(String orderNumber, Map<String, String> references) {
+    }
+
+    /** The data of the event package.status.changed. */
+    private record PackageChanged(String orderNumber, String packageNumber, String status) {
+    }
+
+    private final SagaRepository sagas;
+    private final Outbox outbox;
+
+    Sagas(SagaRepository sagas, Outbox outbox) {
+        this.sagas = sagas;
+        this.outbox = outbox;
+    }
+
+    /** The same order can come more than once. Only the first time creates a saga. */
+    public void start(DeliveryOrder order) {
+        if (sagas.insert(order)) {
+            log.info("Saved a saga for {}", order.orderNumber());
+        } else if (sagas.findOrderId(order.orderNumber()).equals(Optional.of(order.orderId()))) {
+            log.info("{} already has a saga", order.orderNumber());
+        } else {
+            throw new DataIntegrityViolationException(order.orderNumber() + " belongs to another order");
+        }
+    }
+
+    List<DeliveryOrder> reserveDue(int limit) {
+        return sagas.reserveDue(limit);
+    }
+
+    Map<String, String> references(DeliveryOrder order) {
+        return sagas.references(order.orderId());
+    }
+
+    /** Only the first attempt sends an event. Otherwise a long failure would send thousands of them. */
+    @Transactional
+    void stepStarts(DeliveryOrder order, String step) {
+        boolean firstAttempt = sagas.startStep(order.orderId(), step).filter(attempt -> attempt == 1).isPresent();
+        if (firstAttempt) {
+            send("saga.step.changed", order.orderId(), new StepChanged(order.orderNumber(), step, "RUNNING", null));
+        }
+    }
+
+    @Transactional
+    void stepIsDone(DeliveryOrder order, String step, String reference) {
+        if (sagas.finishStep(order.orderId(), step, reference)) {
+            send("saga.step.changed", order.orderId(), new StepChanged(order.orderNumber(), step, "DONE", reference));
+        }
+    }
+
+    @Transactional
+    void stepFailed(DeliveryOrder order, String step, String error) {
+        sagas.saveError(order.orderId(), step, error);
+        sagas.tryAgainSoon(order.orderId());
+    }
+
+    @Transactional
+    void confirm(DeliveryOrder order) {
+        if (sagas.confirm(order.orderId())) {
+            send("order.confirmed", order.orderId(), new OrderConfirmed(order.orderNumber(), references(order)));
+            log.info("{} is confirmed", order.orderNumber());
+        }
+    }
+
+    /** The warehouse packed the package or loaded it. This can happen before the saga is confirmed. */
+    @Transactional
+    public void packageChanged(String orderNumber, String packageNumber, String status) {
+        Optional<UUID> orderId = sagas.findOrderId(orderNumber);
+        if (orderId.isEmpty()) {
+            log.warn("The WMS sent {} for {}, but we do not know this order", status, orderNumber);
+            return;
+        }
+        send("package.status.changed", orderId.get(), new PackageChanged(orderNumber, packageNumber, status));
+    }
+
+    private void send(String type, UUID orderId, Object data) {
+        outbox.add(type, orderId, sagas.nextSequence(orderId), data);
+    }
+}

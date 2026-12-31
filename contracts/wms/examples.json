@@ -1,0 +1,75 @@
+[
+  {
+    "name": "question with an id",
+    "type": "REGISTER",
+    "fields": {
+      "id": "7f3a",
+      "key": "ORD-1042-WMS",
+      "order": "ORD-1042",
+      "weightGrams": "1200"
+    },
+    "text": "REGISTER|id=7f3a|key=ORD-1042-WMS|order=ORD-1042|weightGrams=1200",
+    "bytes": "0000004152454749535445527c69643d376633617c6b65793d4f52442d313034322d574d537c6f726465723d4f52442d313034327c7765696768744772616d733d31323030"
+  },
+  {
+    "name": "answer with the same id",
+    "type": "OK",
+    "fields": {
+      "id": "7f3a",
+      "package": "PKG-88213"
+    },
+    "text": "OK|id=7f3a|package=PKG-88213",
+    "bytes": "0000001c4f4b7c69643d376633617c7061636b6167653d504b472d3838323133"
+  },
+  {
+    "name": "event",
+    "type": "EVENT",
+    "fields": {
+      "seq": "5521",
+      "package": "PKG-88213",
+      "order": "ORD-1042",
+      "status": "READY"
+    },
+    "text": "EVENT|seq=5521|package=PKG-88213|order=ORD-1042|status=READY",
+    "bytes": "0000003c4556454e547c7365713d353532317c7061636b6167653d504b472d38383231337c6f726465723d4f52442d313034327c7374617475733d5245414459"
+  },
+  {
+    "name": "no fields",
+    "type": "PING",
+    "fields": {},
+    "text": "PING",
+    "bytes": "0000000450494e47"
+  },
+  {
+    "name": "empty value",
+    "type": "ERROR",
+    "fields": {
+      "id": "1",
+      "reason": ""
+    },
+    "text": "ERROR|id=1|reason=",
+    "bytes": "000000124552524f527c69643d317c726561736f6e3d"
+  },
+  {
+    "name": "characters of the protocol inside a value",
+    "type": "REFUSED",
+    "fields": {
+      "id": "2",
+      "code": "INVALID_MESSAGE",
+      "reason": "a|b=c 100%\r\n%7C"
+    },
+    "text": "REFUSED|id=2|code=INVALID_MESSAGE|reason=a%7Cb%3Dc 100%25%0D%0A%257C",
+    "bytes": "00000044524546555345447c69643d327c636f64653d494e56414c49445f4d4553534147457c726561736f6e3d612537436225334463203130302532352530442530412532353743"
+  },
+  {
+    "name": "Sinhala text: more bytes than characters",
+    "type": "REFUSED",
+    "fields": {
+      "id": "3",
+      "code": "INVALID_MESSAGE",
+      "reason": "ගාලු පාර"
+    },
+    "text": "REFUSED|id=3|code=INVALID_MESSAGE|reason=ගාලු පාර",
+    "bytes": "0000003f524546555345447c69643d337c636f64653d494e56414c49445f4d4553534147457c726561736f6e3de0b69ce0b78fe0b6bde0b79420e0b6b4e0b78fe0b6bb"
+  }
+]

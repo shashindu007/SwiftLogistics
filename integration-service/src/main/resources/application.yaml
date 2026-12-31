@@ -4,11 +4,48 @@ spring:
   config:
     # For local work: reads the .env file in the project folder. Real environment variables win over it.
     import: "optional:file:../.env[.properties],optional:file:.env[.properties]"
+  datasource:
+    url: ${INTEGRATION_DB_URL:jdbc:postgresql://localhost:5434/integration}
+    username: integration_app
+    password: ${INTEGRATION_DB_PASSWORD}
+    hikari:
+      # When the database is down, fail after 3 seconds. The default is 30 seconds.
+      connection-timeout: 3000
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     username: ${RABBITMQ_USER}
     password: ${RABBITMQ_PASSWORD}
     connection-timeout: 3s
+    # RabbitMQ answers for each message: did it take the message, and did a queue want it?
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      # Without this, a message that no queue wants is deleted without a word.
+      mandatory: true
+  jackson:
+    # Fields without a value are left out of the events.
+    default-property-inclusion: non_null
+  http:
+    # For the CMS and the ROS. Without limits, one slow system could stop our work forever.
+    clients:
+      connect-timeout: 2s
+      read-timeout: 5s
+  task:
+    scheduling:
+      pool:
+        # One timer that waits for a slow system must not stop the others.
+        size: 3
+
+cms:
+  url: ${CMS_URL:http://localhost:8082/cms}
+
+wms:
+  host: ${WMS_HOST:localhost}
+  port: ${WMS_PORT:8083}
+
+ros:
+  url: ${ROS_URL:http://localhost:8082/ros}
+  api-key: ${ROS_API_KEY}
 
 server:
   port: 8081

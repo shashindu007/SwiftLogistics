@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "order.confirmed, version 1",
+  "description": "The CMS, the WMS and the ROS have the order. Sent once for each order by integration-service to the exchange swift.events with the routing key order.confirmed. The same event can arrive more than once, always with the same eventId, and events can arrive in the wrong order. A reader must ignore fields that it does not know.",
+  "type": "object",
+  "required": ["eventId", "type", "version", "occurredAt", "orderId", "sequence", "data"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "type": { "const": "order.confirmed" },
+    "version": { "const": 1 },
+    "occurredAt": { "type": "string", "format": "date-time", "description": "UTC" },
+    "orderId": { "type": "string", "format": "uuid" },
+    "sequence": { "type": "integer", "minimum": 2, "description": "Counts the events of one order. Number 1 is order.received." },
+    "data": {
+      "type": "object",
+      "required": ["orderNumber", "references"],
+      "properties": {
+        "orderNumber": { "type": "string", "pattern": "^ORD-[0-9]+$" },
+        "references": {
+          "type": "object",
+          "description": "The numbers that the other systems gave to the order.",
+          "required": ["CMS", "WMS", "ROS"],
+          "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 50 }
+        }
+      }
+    }
+  }
+}

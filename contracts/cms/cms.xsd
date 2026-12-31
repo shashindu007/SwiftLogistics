@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Messages of the Client Management System (CMS). They are sent as SOAP 1.1.
+
+  An error is a SOAP fault:
+  - Client fault: the request is wrong and will never work. The detail is a CmsError.
+  - Server fault: the CMS has a problem. The same request can work later.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="http://swiftlogistics.lk/cms/v1"
+           targetNamespace="http://swiftlogistics.lk/cms/v1"
+           elementFormDefault="qualified">
+
+  <!-- The same requestKey always gives the same cmsReference, so a request can safely be sent again. -->
+  <xs:element name="CreateOrderRequest">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="requestKey" type="Text100"/>
+        <xs:element name="orderNumber" type="OrderNumber"/>
+        <xs:element name="clientId" type="Text100"/>
+        <xs:element name="product" type="Text200"/>
+        <xs:element name="quantity" type="PositiveNumber"/>
+        <xs:element name="weightGrams" type="PositiveNumber"/>
+        <xs:element name="recipientName" type="Text100"/>
+        <xs:element name="address" type="Text300"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="CreateOrderResponse">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="cmsReference" type="CmsReference"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- An order can be cancelled more than once. The answer is the same each time. -->
+  <xs:element name="CancelOrderRequest">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="cmsReference" type="CmsReference"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="CancelOrderResponse">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="status" type="OrderStatus"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="GetOrderRequest">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="orderNumber" type="OrderNumber"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="GetOrderResponse">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="cmsReference" type="CmsReference"/>
+        <xs:element name="orderNumber" type="OrderNumber"/>
+        <xs:element name="status" type="OrderStatus"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- The detail of a Client fault. -->
+  <xs:element name="CmsError">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="code" type="ErrorCode"/>
+        <xs:element name="message" type="xs:string"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:simpleType name="ErrorCode">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="INVALID_REQUEST"/>
+      <xs:enumeration value="KEY_USED_FOR_ANOTHER_ORDER"/>
+      <xs:enumeration value="ORDER_ALREADY_EXISTS"/>
+      <xs:enumeration value="UNKNOWN_ORDER"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="OrderStatus">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="ACTIVE"/>
+      <xs:enumeration value="CANCELLED"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="OrderNumber">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="ORD-[0-9]+"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="CmsReference">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="CMS-[0-9]+"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="PositiveNumber">
+    <xs:restriction base="xs:int">
+      <xs:minInclusive value="1"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Text100">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="100"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Text200">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="200"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Text300">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="300"/>
+    </xs:restriction>
+  </xs:simpleType>
+</xs:schema>

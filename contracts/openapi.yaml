@@ -284,7 +284,13 @@ components:
           properties:
             id: { type: string, format: uuid }
             orderNumber: { type: string, examples: [ORD-1042] }
-            status: { type: string, enum: [RECEIVED] }
+            status:
+              type: string
+              enum: [RECEIVED, PROCESSING, CONFIRMED, READY, OUT_FOR_DELIVERY]
+              description: >
+                RECEIVED: the order is saved. PROCESSING: the CMS, the WMS and the ROS are getting it.
+                CONFIRMED: all three have it. READY: the warehouse has packed it.
+                OUT_FOR_DELIVERY: it is on the vehicle. An order only moves forward.
             createdAt: { type: string, format: date-time }
 
     Problem:

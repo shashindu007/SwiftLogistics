@@ -1,0 +1,143 @@
+package lk.swiftlogistics.integration.saga;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+@Repository
+class SagaRepository {
+
+    private record FinishedStep(String step, String reference) {
+    }
+
+    private final JdbcClient jdbc;
+
+    SagaRepository(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    // ---- saga
+
+    /**
+     * Returns false when the order id or the order number already has a saga.
+     * ON CONFLICT names no column, so it covers both unique rules. With only the order id, the other rule
+     * could still fail when the same order comes twice at the same moment.
+     */
+    boolean insert(DeliveryOrder order) {
+        return jdbc.sql("""
+                        INSERT INTO saga (order_id, order_number, client_id, product, quantity, weight_grams,
+                                          recipient_name, address, latitude, longitude)
+                        VALUES (:orderId, :orderNumber, :clientId, :product, :quantity, :weightGrams,
+                                :recipientName, :address, :latitude, :longitude)
+                        ON CONFLICT DO NOTHING
+                        """)
+                .paramSource(order)
+                .update() == 1;
+    }
+
+    /**
+     * Takes unfinished sagas and reserves them for 30 seconds, by moving their next attempt into the future.
+     * When this copy of the service crashes, another copy takes them after this time.
+     * SKIP LOCKED: two copies that ask at the same moment get different sagas.
+     */
+    List<DeliveryOrder> reserveDue(int limit) {
+        return jdbc.sql("""
+                        WITH due AS (
+                            SELECT order_id FROM saga
+                            WHERE status = 'RUNNING' AND next_attempt_at <= now()
+                            ORDER BY next_attempt_at
+                            LIMIT :limit
+                            FOR UPDATE SKIP LOCKED
+                        )
+                        UPDATE saga SET next_attempt_at = now() + interval '30 seconds'
+                        FROM due WHERE saga.order_id = due.order_id
+                        RETURNING saga.*
+                        """)
+                .param("limit", limit)
+                .query(DeliveryOrder.class)
+                .list();
+    }
+
+    void tryAgainSoon(UUID orderId) {
+        jdbc.sql("UPDATE saga SET next_attempt_at = now() + interval '5 seconds' WHERE order_id = :orderId")
+                .param("orderId", orderId)
+                .update();
+    }
+
+    /** Returns false when the saga was confirmed before. */
+    boolean confirm(UUID orderId) {
+        return jdbc.sql("UPDATE saga SET status = 'CONFIRMED' WHERE order_id = :orderId AND status = 'RUNNING'")
+                .param("orderId", orderId)
+                .update() == 1;
+    }
+
+    Optional<UUID> findOrderId(String orderNumber) {
+        return jdbc.sql("SELECT order_id FROM saga WHERE order_number = :orderNumber")
+                .param("orderNumber", orderNumber)
+                .query(UUID.class)
+                .optional();
+    }
+
+    int nextSequence(UUID orderId) {
+        return jdbc.sql("""
+                        UPDATE saga SET last_sequence = last_sequence + 1
+                        WHERE order_id = :orderId RETURNING last_sequence
+                        """)
+                .param("orderId", orderId)
+                .query(Integer.class)
+                .single();
+    }
+
+    // ---- steps
+
+    /** Returns the number of this attempt, or nothing when the step is already done. */
+    Optional<Integer> startStep(UUID orderId, String step) {
+        return jdbc.sql("""
+                        INSERT INTO saga_step (order_id, step) VALUES (:orderId, :step)
+                        ON CONFLICT (order_id, step) DO UPDATE SET attempts = saga_step.attempts + 1
+                            WHERE saga_step.status = 'RUNNING'
+                        RETURNING attempts
+                        """)
+                .param("orderId", orderId)
+                .param("step", step)
+                .query(Integer.class)
+                .optional();
+    }
+
+    /** Returns false when the step was finished before. */
+    boolean finishStep(UUID orderId, String step, String reference) {
+        return jdbc.sql("""
+                        UPDATE saga_step SET status = 'DONE', reference = :reference, last_error = NULL
+                        WHERE order_id = :orderId AND step = :step AND status = 'RUNNING'
+                        """)
+                .param("orderId", orderId)
+                .param("step", step)
+                .param("reference", reference)
+                .update() == 1;
+    }
+
+    void saveError(UUID orderId, String step, String error) {
+        jdbc.sql("""
+                        UPDATE saga_step SET last_error = left(:error, 500)
+                        WHERE order_id = :orderId AND step = :step AND status = 'RUNNING'
+                        """)
+                .param("orderId", orderId)
+                .param("step", step)
+                .param("error", error)
+                .update();
+    }
+
+    /** The finished steps and their references, for example CMS and CMS-5001. */
+    Map<String, String> references(UUID orderId) {
+        return jdbc.sql("SELECT step, reference FROM saga_step WHERE order_id = :orderId AND status = 'DONE'")
+                .param("orderId", orderId)
+                .query(FinishedStep.class)
+                // Not stream() alone: it would keep the database connection until somebody closes it.
+                .list().stream()
+                .collect(Collectors.toMap(FinishedStep::step, FinishedStep::reference));
+    }
+}
