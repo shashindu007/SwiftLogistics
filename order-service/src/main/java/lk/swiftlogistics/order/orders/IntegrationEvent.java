@@ -5,6 +5,8 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import lk.swiftlogistics.order.steps.StepChange;
+import lk.swiftlogistics.order.steps.StepStatus;
 
 /** An event from integration-service. It has only the fields that we need. The contracts are in contracts/events. */
 record IntegrationEvent(
@@ -20,20 +22,38 @@ record IntegrationEvent(
     static final String ORDER_REJECTED = "order.rejected";
     static final String PACKAGE_CHANGED = "package.status.changed";
 
+    private static final Set<String> SYSTEMS = Set.of("CMS", "WMS", "ROS");
+
     /** Each type of event fills only some of these fields. */
-    record Data(String status, Map<String, String> references, String reason) {
+    record Data(String status, Map<String, String> references, String reason,
+                String step, String reference, Integer attempt, String error) {
     }
 
     /** Finds content that we cannot use, before we change anything. */
     void check() {
         orderStatus();
+        if (type.equals(STEP_CHANGED)) {
+            stepChange();
+        }
         if (type.equals(ORDER_CONFIRMED)
-                && (data.references == null || !data.references.keySet().containsAll(Set.of("CMS", "WMS", "ROS")))) {
+                && (data.references == null || !data.references.keySet().containsAll(SYSTEMS))) {
             throw new IllegalArgumentException("A reference is missing");
         }
         if (type.equals(ORDER_REJECTED) && (data.reason == null || data.reason.isBlank())) {
             throw new IllegalArgumentException("The reason is missing");
         }
+    }
+
+    /** Only for STEP_CHANGED: what the operator sees about this step. */
+    StepChange stepChange() {
+        if (data.step == null || !SYSTEMS.contains(data.step)) {
+            throw new IllegalArgumentException("Unknown step " + data.step);
+        }
+        if (data.status == null) {
+            throw new IllegalArgumentException("The status of the step is missing");
+        }
+        return new StepChange(orderId, sequence, occurredAt, data.step, StepStatus.valueOf(data.status),
+                data.reference, data.attempt, data.error);
     }
 
     /** The status that an order has after this event. */

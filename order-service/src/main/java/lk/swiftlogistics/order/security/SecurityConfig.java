@@ -43,7 +43,7 @@ class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/health/**").permitAll()
                         .requestMatchers(HttpMethod.POST, PUBLIC_PATHS.toArray(String[]::new)).permitAll()
-                        .requestMatchers("/api/v1/drivers/**").hasRole("OPERATOR")
+                        .requestMatchers("/api/v1/drivers/**", "/api/v1/sagas/**").hasRole("OPERATOR")
                         .requestMatchers(HttpMethod.POST, "/api/v1/orders").hasRole("CLIENT")
                         .requestMatchers("/api/v1/orders/**").hasAnyRole("CLIENT", "OPERATOR")
                         .anyRequest().authenticated())

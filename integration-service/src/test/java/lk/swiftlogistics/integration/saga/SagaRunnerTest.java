@@ -136,7 +136,9 @@ class SagaRunnerTest {
         }
 
         waitUntilConfirmed(order);
-        assertThat(eventsOf(order)).hasSize(7);
+        assertThat(changesOf(order)).startsWith("CMS RUNNING", "CMS WAITING", "CMS WAITING");
+        assertThat(withoutWaiting(changesOf(order))).containsExactly(
+                "CMS RUNNING", "CMS DONE", "WMS RUNNING", "WMS DONE", "ROS RUNNING", "ROS DONE");
     }
 
     /** The number of attempts and the time of the next one are in the database, so a restart does not forget them. */
@@ -158,6 +160,27 @@ class SagaRunnerTest {
         nextAttempt(order, "now()");
         waitUntilConfirmed(order);
         assertThat(stepsOf(order)).extracting(Step::attempts).containsExactly(5, 1, 1);
+    }
+
+    @Test
+    void aLongFailureSendsOnlyAFewEvents() throws IOException {
+        DeliveryOrder order = newOrder();
+        transaction.executeWithoutResult(status -> {
+            repository.insert(order);
+            nextAttempt(order, "now() + interval '1 hour'");
+        });
+
+        for (int attempt = 1; attempt <= 20; attempt++) {
+            sagas.stepStarts(order, "CMS");
+            sagas.stepFailed(order, "CMS", "ConnectException " + "x".repeat(600));
+        }
+        nextAttempt(order, "now() + interval '1 hour'");
+
+        assertThat(problemsOf(order)).containsExactly(
+                "CMS WAITING 1", "CMS WAITING 2", "CMS WAITING 4", "CMS WAITING 8", "CMS WAITING 16");
+        for (String event : eventsOf(order)) {
+            assertThat(problemsWithTheContract(event)).isEmpty();
+        }
     }
 
     // ---- refused orders
@@ -224,11 +247,52 @@ class SagaRunnerTest {
 
         await().atMost(LIMIT).until(() -> undoAttemptsOf(order, "WMS") > 1);
         assertThat(statusOf(order)).isEqualTo("UNDOING");
-        assertThat(changesOf(order)).as("the CMS waits for the WMS").endsWith("ROS UNDONE");
+        assertThat(changesOf(order)).contains("WMS UNDO_WAITING");
+        assertThat(withoutWaiting(changesOf(order))).as("the CMS waits for the WMS").endsWith("ROS UNDONE");
 
         simulator.turn("WMS", "NORMAL");
         waitUntilRejected(order);
-        assertThat(changesOf(order)).isEqualTo(ALL_CHANGES_OF_A_REFUSED_ORDER);
+        assertThat(withoutWaiting(changesOf(order))).isEqualTo(ALL_CHANGES_OF_A_REFUSED_ORDER);
+    }
+
+    // ---- orders that need an operator
+
+    @Test
+    void afterTenFailedUndosTheSagaNeedsAttentionAndNobodyTouchesIt() throws IOException {
+        DeliveryOrder order = orderThatNeedsAttention();
+
+        nextAttempt(order, "now()");
+        runner.runDueSagas();
+
+        assertThat(statusOf(order)).isEqualTo("NEEDS_ATTENTION");
+        assertThat(undoAttemptsOf(order, "WMS")).isEqualTo(10);
+        assertThat(problemsOf(order)).containsExactly("WMS UNDO_WAITING 1", "WMS UNDO_WAITING 2",
+                "WMS UNDO_WAITING 4", "WMS UNDO_WAITING 8", "WMS NEEDS_ATTENTION 10");
+        assertThat(problemsWithTheContract(eventsOf(order).getLast())).isEmpty();
+    }
+
+    @Test
+    void afterARestartTheUndoContinuesToTheEnd() {
+        DeliveryOrder order = orderThatNeedsAttention();
+
+        sagas.restart(order.orderId(), order.orderNumber(), lastSequenceOf(order));
+
+        waitUntilRejected(order);
+        assertThat(undoAttemptsOf(order, "WMS")).as("the attempts begin with 1 again").isEqualTo(1);
+        assertThat(changesOf(order)).endsWith("WMS NEEDS_ATTENTION", "WMS UNDONE", "CMS UNDONE");
+    }
+
+    @Test
+    void aRestartThatNobodyNeedsChangesNothing() {
+        DeliveryOrder stuck = orderThatNeedsAttention();
+        sagas.restart(stuck.orderId(), stuck.orderNumber(), lastSequenceOf(stuck) - 1);
+        assertThat(statusOf(stuck)).as("the request answers an older problem").isEqualTo("NEEDS_ATTENTION");
+
+        DeliveryOrder confirmed = newOrder();
+        sagas.start(confirmed);
+        waitUntilConfirmed(confirmed);
+        sagas.restart(confirmed.orderId(), confirmed.orderNumber(), lastSequenceOf(confirmed));
+        assertThat(statusOf(confirmed)).isEqualTo("CONFIRMED");
     }
 
     // ---- more than one copy of the service
@@ -290,6 +354,23 @@ class SagaRunnerTest {
         return order;
     }
 
+    /** The ROS refused the order, and the WMS did not cancel it in 10 attempts. */
+    private DeliveryOrder orderThatNeedsAttention() {
+        DeliveryOrder order = refusedOrderThatWaits();
+        sagas.undoStarts(order, "ROS");
+        sagas.stepIsUndone(order, "ROS");
+        for (int attempt = 1; attempt <= 10; attempt++) {
+            sagas.undoStarts(order, "WMS");
+            sagas.undoFailed(order, "WMS", "ConnectException");
+        }
+        return order;
+    }
+
+    private int lastSequenceOf(DeliveryOrder order) {
+        return jdbc.sql("SELECT last_sequence FROM saga WHERE order_id = :id").param("id", order.orderId())
+                .query(Integer.class).single();
+    }
+
     private void waitUntilRejected(DeliveryOrder order) {
         await().atMost(LIMIT).until(() -> statusOf(order).equals("REJECTED"));
     }
@@ -309,6 +390,20 @@ class SagaRunnerTest {
         return eventsOf(order).stream()
                 .filter(event -> JsonPath.read(event, "$.type").equals("saga.step.changed"))
                 .map(event -> JsonPath.read(event, "$.data.step") + " " + JsonPath.read(event, "$.data.status"))
+                .toList();
+    }
+
+    /** How often a step waits depends on the time, so some tests do not look at it. */
+    private List<String> withoutWaiting(List<String> changes) {
+        return changes.stream().filter(change -> !change.endsWith("WAITING")).toList();
+    }
+
+    /** The changes with an error and the number of the attempt, for example "CMS WAITING 2". */
+    private List<String> problemsOf(DeliveryOrder order) {
+        return eventsOf(order).stream()
+                .filter(event -> event.contains("\"error\""))
+                .map(event -> JsonPath.read(event, "$.data.step") + " " + JsonPath.read(event, "$.data.status")
+                        + " " + JsonPath.read(event, "$.data.attempt"))
                 .toList();
     }
 

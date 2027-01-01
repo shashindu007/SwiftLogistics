@@ -13,6 +13,8 @@ security:
 tags:
   - name: Accounts
   - name: Orders
+  - name: Sagas
+    description: The steps of an order in the CMS, the WMS and the ROS. Only for operators.
 
 paths:
   /auth/register:
@@ -209,12 +211,121 @@ paths:
               schema: { $ref: '#/components/schemas/Problem' }
         '503': { $ref: '#/components/responses/NotAvailable' }
 
+  /sagas:
+    get:
+      tags: [Sagas]
+      operationId: listStepProblems
+      summary: Steps with a problem, oldest first (operator only)
+      parameters:
+        - name: status
+          in: query
+          description: Without it, the list has all three kinds.
+          schema: { type: string, enum: [WAITING, UNDO_WAITING, NEEDS_ATTENTION] }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        '200':
+          description: One page of steps
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, size, total]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      allOf:
+                        - type: object
+                          required: [orderId, orderNumber]
+                          properties:
+                            orderId: { type: string, format: uuid }
+                            orderNumber: { type: string, examples: [ORD-1042] }
+                        - $ref: '#/components/schemas/Step'
+                  page: { type: integer }
+                  size: { type: integer }
+                  total: { type: integer, format: int64, description: Number of steps on all pages }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '403': { $ref: '#/components/responses/WrongRole' }
+        '503': { $ref: '#/components/responses/NotAvailable' }
+
+  /sagas/{orderId}:
+    get:
+      tags: [Sagas]
+      operationId: getSaga
+      summary: All steps and restarts of one order (operator only)
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          description: The steps that have started, in the order CMS, WMS, ROS
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [orderId, orderNumber, steps, restarts]
+                properties:
+                  orderId: { type: string, format: uuid }
+                  orderNumber: { type: string, examples: [ORD-1042] }
+                  steps:
+                    type: array
+                    items: { $ref: '#/components/schemas/Step' }
+                  restarts:
+                    type: array
+                    description: Oldest first
+                    items:
+                      type: object
+                      required: [operator, requestedAt]
+                      properties:
+                        operator: { type: string, description: The name of the operator }
+                        requestedAt: { type: string, format: date-time }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '403': { $ref: '#/components/responses/WrongRole' }
+        '404': { $ref: '#/components/responses/NoSuchOrder' }
+        '503': { $ref: '#/components/responses/NotAvailable' }
+
+  /sagas/{orderId}/retry:
+    post:
+      tags: [Sagas]
+      operationId: retrySaga
+      summary: Continue an order that needs attention (operator only)
+      description: >
+        The restart is saved with the name of the operator, and it happens in the background.
+        A second request for the same problem gives the same answer and has no other effect.
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      responses:
+        '202': { description: The restart is saved and will not be lost }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '403': { $ref: '#/components/responses/WrongRole' }
+        '404': { $ref: '#/components/responses/NoSuchOrder' }
+        '409':
+          description: The order does not need attention. An order that only waits is tried again by itself.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503': { $ref: '#/components/responses/NotAvailable' }
+
 components:
   securitySchemes:
     session:
       type: apiKey
       in: cookie
       name: session
+
+  parameters:
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
 
   responses:
     BadRequest:
@@ -229,6 +340,11 @@ components:
           schema: { $ref: '#/components/schemas/Problem' }
     WrongRole:
       description: This role cannot do this
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NoSuchOrder:
+      description: There is no such order
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -302,6 +418,25 @@ components:
               type: string
               description: Only when the status is REJECTED
             createdAt: { type: string, format: date-time }
+
+    Step:
+      type: object
+      required: [step, status, attempts]
+      properties:
+        step: { type: string, enum: [CMS, WMS, ROS] }
+        status:
+          type: string
+          enum: [RUNNING, WAITING, DONE, REFUSED, UNDO_WAITING, NEEDS_ATTENTION, UNDONE]
+          description: >
+            WAITING: the system did not take the order, and it is tried again.
+            REFUSED: the system does not accept the order.
+            UNDO_WAITING: the order could not be cancelled in this system, and it is tried again.
+            NEEDS_ATTENTION: this failed too often, and an operator must start it again.
+            UNDONE: the order is cancelled in this system.
+        attempts: { type: integer, minimum: 1, description: At least this many. Not every attempt is reported. }
+        reference: { type: string, description: The number that the system gave to the order }
+        error: { type: string, description: Why the last reported attempt failed }
+        problemSince: { type: string, format: date-time, description: Only while the step has a problem }
 
     Problem:
       type: object

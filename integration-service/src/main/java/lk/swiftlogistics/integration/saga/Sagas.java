@@ -10,6 +10,7 @@ import lk.swiftlogistics.integration.saga.SagaRepository.PackageOwner;
 import lk.swiftlogistics.integration.saga.SagaRepository.PackageState;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,9 +25,12 @@ public class Sagas {
     private static final Logger log = LoggerFactory.getLogger(Sagas.class);
     /** Longer than any step can take. After a crash, another copy of the service continues after this time. */
     private static final Duration RESERVATION = Duration.ofSeconds(30);
+    /** The contract of saga.step.changed allows no longer text. */
+    private static final int LONGEST_ERROR = 500;
 
-    /** The data of the event saga.step.changed. */
-    private record StepChanged(String orderNumber, String step, String status, String reference) {
+    /** The data of the event saga.step.changed. Fields without a value are left out. */
+    private record StepChanged(String orderNumber, String step, String status, String reference,
+                               Integer attempt, String error) {
     }
 
     /** The data of the event order.confirmed. */
@@ -43,10 +47,12 @@ public class Sagas {
 
     private final SagaRepository sagas;
     private final Outbox outbox;
+    private final int maxUndoAttempts;
 
-    Sagas(SagaRepository sagas, Outbox outbox) {
+    Sagas(SagaRepository sagas, Outbox outbox, @Value("${saga.max-undo-attempts}") int maxUndoAttempts) {
         this.sagas = sagas;
         this.outbox = outbox;
+        this.maxUndoAttempts = maxUndoAttempts;
     }
 
     /** The same order can come more than once. Only the first time creates a saga. */
@@ -77,14 +83,14 @@ public class Sagas {
         sagas.waitFor(order.orderId(), RESERVATION);
         boolean firstAttempt = sagas.startStep(order.orderId(), step).filter(attempt -> attempt == 1).isPresent();
         if (firstAttempt) {
-            send("saga.step.changed", order.orderId(), new StepChanged(order.orderNumber(), step, "RUNNING", null));
+            sendStep(order, step, "RUNNING", null);
         }
     }
 
     @Transactional
     void stepIsDone(DeliveryOrder order, String step, String reference) {
         if (sagas.finishStep(order.orderId(), step, reference)) {
-            send("saga.step.changed", order.orderId(), new StepChanged(order.orderNumber(), step, "DONE", reference));
+            sendStep(order, step, "DONE", reference);
         }
     }
 
@@ -93,15 +99,22 @@ public class Sagas {
     void stepRefused(DeliveryOrder order, String step, String reason) {
         if (sagas.refuseStep(order.orderId(), step, reason)) {
             sagas.startUndo(order.orderId(), reason);
-            send("saga.step.changed", order.orderId(), new StepChanged(order.orderNumber(), step, "REFUSED", null));
+            sendStep(order, step, "REFUSED", null);
         }
     }
 
-    /** A temporary error: the system is down or slow. This says nothing about the order, so we try again later. */
+    /**
+     * A temporary error: the system is down or slow. This says nothing about the order, so we try again later,
+     * without a limit. The operator can see it, but must do nothing.
+     */
     @Transactional
     void stepFailed(DeliveryOrder order, String step, String error) {
-        sagas.saveError(order.orderId(), step, error)
-                .ifPresent(attempts -> sagas.waitFor(order.orderId(), RetryDelay.afterAttempt(attempts)));
+        sagas.saveError(order.orderId(), step, error).ifPresent(attempts -> {
+            sagas.waitFor(order.orderId(), RetryDelay.afterAttempt(attempts));
+            if (isReported(attempts)) {
+                sendProblem(order, step, "WAITING", attempts, error);
+            }
+        });
     }
 
     @Transactional
@@ -131,16 +144,46 @@ public class Sagas {
         sagas.countUndoAttempt(order.orderId(), step);
     }
 
+    /**
+     * After too many attempts we stop, and an operator must look at it: a system has an order that nobody wants.
+     * The number can be higher than the limit, because a crash in the middle of an undo also counts as an attempt.
+     */
     @Transactional
     void undoFailed(DeliveryOrder order, String step, String error) {
-        sagas.saveUndoError(order.orderId(), step, error)
-                .ifPresent(attempts -> sagas.waitFor(order.orderId(), RetryDelay.afterAttempt(attempts)));
+        sagas.saveUndoError(order.orderId(), step, error).ifPresent(attempts -> {
+            if (attempts >= maxUndoAttempts) {
+                stopUndo(order, step, attempts, error);
+                return;
+            }
+            sagas.waitFor(order.orderId(), RetryDelay.afterAttempt(attempts));
+            if (isReported(attempts)) {
+                sendProblem(order, step, "UNDO_WAITING", attempts, error);
+            }
+        });
+    }
+
+    private void stopUndo(DeliveryOrder order, String step, int attempts, String error) {
+        if (sagas.stopUndo(order.orderId())) {
+            sendProblem(order, step, "NEEDS_ATTENTION", attempts, error);
+            log.error("{} needs attention: {} did not cancel it in {} attempts", order.orderNumber(), step, attempts);
+        }
+    }
+
+    /** An operator wants to continue. The sequence is the number of the NEEDS_ATTENTION event that they saw. */
+    @Transactional
+    public void restart(UUID orderId, String orderNumber, int sequence) {
+        if (sagas.restartUndo(orderId, sequence)) {
+            sagas.forgetUndoAttempts(orderId);
+            log.info("An operator started {} again", orderNumber);
+        } else {
+            log.info("{} does not need this restart any more", orderNumber);
+        }
     }
 
     @Transactional
     void stepIsUndone(DeliveryOrder order, String step) {
         if (sagas.finishUndo(order.orderId(), step)) {
-            send("saga.step.changed", order.orderId(), new StepChanged(order.orderNumber(), step, "UNDONE", null));
+            sendStep(order, step, "UNDONE", null);
         }
     }
 
@@ -173,6 +216,24 @@ public class Sagas {
     private void sendPackage(UUID orderId, String orderNumber, PackageState state) {
         send("package.status.changed", orderId,
                 new PackageChanged(orderNumber, state.packageNumber(), state.packageStatus()));
+    }
+
+    // ---- events
+
+    /** Only the attempts 1, 2, 4, 8, 16 and so on. Otherwise a long failure would send thousands of events. */
+    private boolean isReported(int attempt) {
+        return Integer.bitCount(attempt) == 1;
+    }
+
+    private void sendStep(DeliveryOrder order, String step, String status, String reference) {
+        send("saga.step.changed", order.orderId(),
+                new StepChanged(order.orderNumber(), step, status, reference, null, null));
+    }
+
+    private void sendProblem(DeliveryOrder order, String step, String status, int attempt, String error) {
+        String shortError = error.substring(0, Math.min(error.length(), LONGEST_ERROR));
+        send("saga.step.changed", order.orderId(),
+                new StepChanged(order.orderNumber(), step, status, null, attempt, shortError));
     }
 
     private void send(String type, UUID orderId, Object data) {

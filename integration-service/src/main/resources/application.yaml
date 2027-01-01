@@ -36,6 +36,11 @@ spring:
         # One timer that waits for a slow system must not stop the others.
         size: 3
 
+saga:
+  # After this many failed attempts to cancel a refused order in one system, an operator must look at it.
+  # With the growing delay, 10 attempts need about 5 minutes.
+  max-undo-attempts: 10
+
 cms:
   url: ${CMS_URL:http://localhost:8082/cms}
 

@@ -104,6 +104,27 @@ class SagaRepository {
                 .single();
     }
 
+    /** Nobody works on this saga until an operator starts it again. Returns false when it is not UNDOING. */
+    boolean stopUndo(UUID orderId) {
+        return jdbc.sql("UPDATE saga SET status = 'NEEDS_ATTENTION' WHERE order_id = :orderId AND status = 'UNDOING'")
+                .param("orderId", orderId)
+                .update() == 1;
+    }
+
+    /**
+     * Returns false when the saga does not need attention, or when it needs it again because of a later problem.
+     * So an old request, or the same one twice, changes nothing.
+     */
+    boolean restartUndo(UUID orderId, int sequence) {
+        return jdbc.sql("""
+                        UPDATE saga SET status = 'UNDOING', next_attempt_at = now()
+                        WHERE order_id = :orderId AND status = 'NEEDS_ATTENTION' AND last_sequence = :sequence
+                        """)
+                .param("orderId", orderId)
+                .param("sequence", sequence)
+                .update() == 1;
+    }
+
     /** Returns the reason, or nothing when the saga was rejected before. */
     Optional<String> reject(UUID orderId) {
         return jdbc.sql("""
@@ -230,6 +251,12 @@ class SagaRepository {
         jdbc.sql("UPDATE saga_step SET undo_attempts = undo_attempts + 1 WHERE order_id = :orderId AND step = :step")
                 .param("orderId", orderId)
                 .param("step", step)
+                .update();
+    }
+
+    void forgetUndoAttempts(UUID orderId) {
+        jdbc.sql("UPDATE saga_step SET undo_attempts = 0 WHERE order_id = :orderId AND status <> 'UNDONE'")
+                .param("orderId", orderId)
                 .update();
     }
 

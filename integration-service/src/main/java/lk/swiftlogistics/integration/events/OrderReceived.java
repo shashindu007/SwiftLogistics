@@ -11,7 +11,7 @@ import java.util.UUID;
 import lk.swiftlogistics.integration.saga.DeliveryOrder;
 
 /** The event order.received. It has only the fields that we need. The contract is in contracts/events. */
-record OrderReceived(@NotNull UUID orderId, @NotNull @Valid Data data) {
+record OrderReceived(@NotNull UUID orderId, @NotNull @Valid Data data) implements OrderEvent {
 
     record Data(
             @NotNull @Size(max = 20) @Pattern(regexp = "ORD-[0-9]+") String orderNumber,
@@ -23,6 +23,11 @@ record OrderReceived(@NotNull UUID orderId, @NotNull @Valid Data data) {
             @NotBlank @Size(max = 300) String address,
             @NotNull @Min(-90) @Max(90) Double latitude,
             @NotNull @Min(-180) @Max(180) Double longitude) {
+    }
+
+    @Override
+    public String orderNumber() {
+        return data.orderNumber;
     }
 
     DeliveryOrder toOrder() {

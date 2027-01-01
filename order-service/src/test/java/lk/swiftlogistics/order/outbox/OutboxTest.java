@@ -135,7 +135,7 @@ class OutboxTest {
 
     @Test
     void anEventWithoutATransactionIsRefused() {
-        assertThatThrownBy(() -> outbox.add("order.received", UUID.randomUUID(), Map.of()))
+        assertThatThrownBy(() -> outbox.add("order.received", UUID.randomUUID(), 1, Map.of()))
                 .isInstanceOf(IllegalTransactionStateException.class);
     }
 
@@ -186,7 +186,7 @@ class OutboxTest {
         rabbitAdmin.purgeQueue(testQueue.getName(), false);
         transaction.executeWithoutResult(status -> {
             for (int i = 0; i < 200; i++) {
-                outbox.add("order.received", orderId, Map.of());
+                outbox.add("order.received", orderId, 1, Map.of());
             }
         });
 

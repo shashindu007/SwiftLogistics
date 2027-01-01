@@ -14,7 +14,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import lk.swiftlogistics.order.IntegrationTest;
 import lk.swiftlogistics.order.TestUsers;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,6 +42,7 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.util.StringUtils;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.json.JsonMapper;
 
 /** The test plays integration-service: it sends the events that match the contracts. */
 @IntegrationTest
@@ -57,6 +64,10 @@ class OrderProgressTest {
     JdbcClient jdbc;
     @Autowired
     PostgreSQLContainer postgres;
+    @Autowired
+    OrderProgress progress;
+    @Autowired
+    JsonMapper json;
 
     private Cookie client;
     private String orderId;
@@ -136,6 +147,52 @@ class OrderProgressTest {
         assertThat(deadLetter(100)).isNull();
     }
 
+    /** Two copies of the service can handle two events of one order at the same moment. */
+    @Test
+    void tenEventsOfOneOrderAtTheSameMomentAreAllSaved() throws Exception {
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<?>> events = new ArrayList<>();
+        try (ExecutorService threads = Executors.newFixedThreadPool(10)) {
+            for (int sequence = 2; sequence < 12; sequence++) {
+                String payload = event("saga.step.changed", sequence, "\"step\": \"CMS\", \"status\": \"RUNNING\"");
+                events.add(threads.submit(() -> {
+                    start.await();
+                    progress.apply(json.readValue(payload, IntegrationEvent.class), payload);
+                    return null;
+                }));
+            }
+            start.countDown();
+        }
+
+        for (Future<?> event : events) {
+            event.get();
+        }
+        assertThat(savedEvents()).isEqualTo(10);
+        assertThat(status()).isEqualTo("PROCESSING");
+        assertThat(savedStep()).as("the newest event wins").endsWith(" 11");
+    }
+
+    @Test
+    void anOldStepEventDoesNotOverwriteANewerOne() throws IOException {
+        send("saga.step.changed", 5, "\"step\": \"CMS\", \"status\": \"DONE\", \"reference\": \"CMS-1\"");
+        send("saga.step.changed", 4,
+                "\"step\": \"CMS\", \"status\": \"WAITING\", \"attempt\": 1, \"error\": \"ConnectException\"");
+        waitForEvents(2);
+
+        assertThat(savedStep()).isEqualTo("DONE 5");
+    }
+
+    @Test
+    void theClientSeesNothingOfTheProblem() throws IOException {
+        send("saga.step.changed", 4,
+                "\"step\": \"CMS\", \"status\": \"NEEDS_ATTENTION\", \"attempt\": 10, \"error\": \"secret address\"");
+        waitForEvents(1);
+
+        assertThat(savedStep()).isEqualTo("NEEDS_ATTENTION 4");
+        assertThat(status()).isEqualTo("PROCESSING");
+        assertThat(order()).doesNotContain("secret address", "NEEDS_ATTENTION");
+    }
+
     // ---- errors
 
     @ParameterizedTest
@@ -158,6 +215,14 @@ class OrderProgressTest {
         String unknownOrder = event.replace(orderId, UUID.randomUUID().toString())
                 .replace(JsonPath.read(event, "$.eventId"), UUID.randomUUID().toString());
 
+        String unknownStep = event.replace("package.status.changed", "saga.step.changed")
+                .replace("\"packageNumber\"", "\"step\"").replace("PKG-1", "ABC");
+        String unknownStepStatus = unknownStep.replace("ABC", "CMS");
+
+        sendRaw("saga.step.changed", unknownStep);
+        assertThat(deadLetter(LIMIT.toMillis())).isEqualTo(unknownStep);
+        sendRaw("saga.step.changed", unknownStepStatus);
+        assertThat(deadLetter(LIMIT.toMillis())).isEqualTo(unknownStepStatus);
         sendRaw("package.status.changed", unknownStatus);
         assertThat(deadLetter(LIMIT.toMillis())).isEqualTo(unknownStatus);
         sendRaw("order.confirmed", noReferences);
@@ -203,6 +268,12 @@ class OrderProgressTest {
     }
 
     private String send(String type, int sequence, String data) throws IOException {
+        String event = event(type, sequence, data);
+        sendRaw(type, event);
+        return event;
+    }
+
+    private String event(String type, int sequence, String data) throws IOException {
         String event = """
                 {"eventId": "%s", "type": "%s", "version": 1, "occurredAt": "2027-01-04T08:00:00Z",
                  "orderId": "%s", "sequence": %d, "data": {"orderNumber": "%s", %s}}
@@ -210,7 +281,6 @@ class OrderProgressTest {
         String contract = Files.readString(Path.of("../contracts/events/" + type + ".v1.schema.json"));
         Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema(contract);
         assertThat(schema.validate(event, InputFormat.JSON)).as("the test sends real events").isEmpty();
-        sendRaw(type, event);
         return event;
     }
 
@@ -244,6 +314,12 @@ class OrderProgressTest {
     private long savedEvents() {
         return jdbc.sql("SELECT count(*) FROM order_event WHERE order_id = :id").param("id", UUID.fromString(orderId))
                 .query(Long.class).single();
+    }
+
+    /** The status and the event number of the CMS step. */
+    private String savedStep() {
+        return jdbc.sql("SELECT status || ' ' || sequence FROM order_step WHERE order_id = :id AND step = 'CMS'")
+                .param("id", UUID.fromString(orderId)).query(String.class).single();
     }
 
     private String references() {

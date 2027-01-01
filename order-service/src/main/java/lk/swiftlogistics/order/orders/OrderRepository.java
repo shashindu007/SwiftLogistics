@@ -106,9 +106,13 @@ class OrderRepository {
                 .update() == 1;
     }
 
-    /** Until the end of the transaction, nobody else can change the status of this order. */
+    /**
+     * Until the end of the transaction, nobody else can change the status of this order.
+     * NO KEY: saveEvent already holds a weak lock on the order, because of the foreign key. FOR UPDATE does not fit
+     * together with this lock. Two events of one order at the same moment would then wait for each other.
+     */
     OrderStatus lockStatus(UUID id) {
-        return jdbc.sql("SELECT status FROM client_order WHERE id = :id FOR UPDATE")
+        return jdbc.sql("SELECT status FROM client_order WHERE id = :id FOR NO KEY UPDATE")
                 .param("id", id)
                 .query(OrderStatus.class)
                 .single();
