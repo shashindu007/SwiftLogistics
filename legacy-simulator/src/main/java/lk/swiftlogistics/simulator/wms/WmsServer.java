@@ -28,6 +28,7 @@ class WmsServer implements SmartLifecycle {
     private final int port;
     private final Set<Socket> connections = ConcurrentHashMap.newKeySet();
     private volatile ServerSocket server;
+    private Thread acceptor;
 
     WmsServer(WmsPackages packages, Switches switches, @Value("${wms.port}") int port) {
         this.packages = packages;
@@ -42,7 +43,7 @@ class WmsServer implements SmartLifecycle {
         } catch (IOException e) {
             throw new UncheckedIOException("The WMS cannot use port " + port, e);
         }
-        Thread.startVirtualThread(this::acceptConnections);
+        acceptor = Thread.startVirtualThread(this::acceptConnections);
         log.info("The WMS listens on port {}", port());
     }
 
@@ -50,6 +51,7 @@ class WmsServer implements SmartLifecycle {
     public void stop() {
         close(server);
         server = null;
+        waitUntilThePortIsClosed();
         connections.forEach(this::close);
     }
 
@@ -74,6 +76,15 @@ class WmsServer implements SmartLifecycle {
 
     int port() {
         return server.getLocalPort();
+    }
+
+    /** close() only wakes the waiting thread, and this thread closes the port. Until then, a client can still connect. */
+    private void waitUntilThePortIsClosed() {
+        try {
+            acceptor.join();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private void acceptConnections() {
