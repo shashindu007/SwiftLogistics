@@ -14,6 +14,7 @@ RabbitMQ, with these rules:
 - A message with broken content goes to `integration.order-received.dead`. So it cannot block the others, and it is not lost.
 - The reader decides which message is broken. After every other error, the message goes back to the queue and comes again. RabbitMQ counts these tries, and after 20 of them it moves the message to the dead letter queue.
 - So a reader never gives a message back while its own database is down. It keeps the message and waits until the database answers. Then a long failure costs one try, and no good order is stopped.
+- An operator sees the messages of all dead letter queues and can send them again (see [decision 12](0012-dead-letters.md)).
 
 ## Other options
 

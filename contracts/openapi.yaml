@@ -15,6 +15,8 @@ tags:
   - name: Orders
   - name: Sagas
     description: The steps of an order in the CMS, the WMS and the ROS. Only for operators.
+  - name: Dead letters
+    description: Messages between the services that could not be handled. Only for operators.
 
 paths:
   /auth/register:
@@ -313,6 +315,77 @@ paths:
               schema: { $ref: '#/components/schemas/Problem' }
         '503': { $ref: '#/components/responses/NotAvailable' }
 
+  /dead-letters:
+    get:
+      tags: [Dead letters]
+      operationId: listDeadLetters
+      summary: Open dead letters, oldest first (operator only)
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        '200':
+          description: One page of messages
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, size, total]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/DeadLetter' }
+                  page: { type: integer }
+                  size: { type: integer }
+                  total: { type: integer, format: int64, description: Number of messages on all pages }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '403': { $ref: '#/components/responses/WrongRole' }
+        '503': { $ref: '#/components/responses/NotAvailable' }
+
+  /dead-letters/{id}/resend:
+    post:
+      tags: [Dead letters]
+      operationId: resendDeadLetter
+      summary: Put a message into its queue again (operator only)
+      description: >
+        The content does not change. Every reader ignores what it already knows, so this is never dangerous.
+        When the message fails again, it is open again.
+      parameters:
+        - $ref: '#/components/parameters/DeadLetterId'
+      responses:
+        '204': { description: The message is in its queue }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '403': { $ref: '#/components/responses/WrongRole' }
+        '404': { $ref: '#/components/responses/NoSuchMessage' }
+        '409': { $ref: '#/components/responses/MessageNotOpen' }
+        '503':
+          description: RabbitMQ or the database is down. The message is still open, so try it again later.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /dead-letters/{id}/close:
+    post:
+      tags: [Dead letters]
+      operationId: closeDeadLetter
+      summary: Close a message that is really broken (operator only)
+      parameters:
+        - $ref: '#/components/parameters/DeadLetterId'
+      responses:
+        '204': { description: The message is closed }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '403': { $ref: '#/components/responses/WrongRole' }
+        '404': { $ref: '#/components/responses/NoSuchMessage' }
+        '409': { $ref: '#/components/responses/MessageNotOpen' }
+        '503': { $ref: '#/components/responses/NotAvailable' }
+
 components:
   securitySchemes:
     session:
@@ -323,6 +396,11 @@ components:
   parameters:
     OrderId:
       name: orderId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    DeadLetterId:
+      name: id
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -345,6 +423,16 @@ components:
           schema: { $ref: '#/components/schemas/Problem' }
     NoSuchOrder:
       description: There is no such order
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NoSuchMessage:
+      description: There is no such message
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    MessageNotOpen:
+      description: Somebody already sent this message again or closed it
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -437,6 +525,26 @@ components:
         reference: { type: string, description: The number that the system gave to the order }
         error: { type: string, description: Why the last reported attempt failed }
         problemSince: { type: string, format: date-time, description: Only while the step has a problem }
+
+    DeadLetter:
+      type: object
+      required: [id, queue, content, size, times, arrivedAt]
+      properties:
+        id: { type: string, format: uuid }
+        queue:
+          type: string
+          description: The queue in which the message was waiting
+          examples: [integration.order-received]
+        reason:
+          type: string
+          description: >
+            From RabbitMQ. rejected: the content is broken. delivery_limit: the message is perhaps good,
+            but it failed too often.
+          examples: [rejected, delivery_limit]
+        content: { type: string, description: The first 4000 bytes of the message as text }
+        size: { type: integer, description: Number of bytes of the whole message }
+        times: { type: integer, minimum: 1, description: How often this message failed }
+        arrivedAt: { type: string, format: date-time, description: When it failed for the first time }
 
     Problem:
       type: object

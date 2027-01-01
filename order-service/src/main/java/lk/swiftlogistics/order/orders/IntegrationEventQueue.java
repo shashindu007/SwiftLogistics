@@ -12,10 +12,10 @@ import org.springframework.context.annotation.Configuration;
 
 /** The queue for the events of integration-service. The settings are the same as for its own queue. */
 @Configuration
-class IntegrationEventQueue {
+public class IntegrationEventQueue {
 
     static final String NAME = "orders.integration-events";
-    static final String DEAD_NAME = "orders.integration-events.dead";
+    public static final String DEAD_NAME = "orders.integration-events.dead";
 
     @Bean
     Declarables integrationEventQueues(TopicExchange eventsExchange) {

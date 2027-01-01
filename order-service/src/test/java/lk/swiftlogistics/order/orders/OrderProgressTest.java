@@ -28,8 +28,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.amqp.core.AmqpAdmin;
-import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageBuilder;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -59,8 +57,6 @@ class OrderProgressTest {
     @Autowired
     RabbitTemplate rabbit;
     @Autowired
-    AmqpAdmin rabbitAdmin;
-    @Autowired
     JdbcClient jdbc;
     @Autowired
     PostgreSQLContainer postgres;
@@ -75,7 +71,7 @@ class OrderProgressTest {
 
     @BeforeEach
     void submitAnOrder() {
-        rabbitAdmin.purgeQueue(IntegrationEventQueue.DEAD_NAME, false);
+        jdbc.sql("DELETE FROM dead_letter").update();
         client = users.newClient();
         String order = bodyOf(mvc.post().uri("/api/v1/orders").cookie(client)
                 .header("Idempotency-Key", UUID.randomUUID().toString())
@@ -144,7 +140,7 @@ class OrderProgressTest {
 
         // The events are read one after the other. So when the last one is saved, the others are finished.
         waitForEvents(2);
-        assertThat(deadLetter(100)).isNull();
+        assertThat(deadLetters()).isZero();
     }
 
     /** Two copies of the service can handle two events of one order at the same moment. */
@@ -202,7 +198,7 @@ class OrderProgressTest {
         send("order.confirmed", 8, REFERENCES);
 
         waitForStatus("CONFIRMED");
-        assertThat(deadLetter(LIMIT.toMillis())).isEqualTo(broken);
+        waitForDeadLetter(broken);
     }
 
     @Test
@@ -220,17 +216,17 @@ class OrderProgressTest {
         String unknownStepStatus = unknownStep.replace("ABC", "CMS");
 
         sendRaw("saga.step.changed", unknownStep);
-        assertThat(deadLetter(LIMIT.toMillis())).isEqualTo(unknownStep);
+        waitForDeadLetter(unknownStep);
         sendRaw("saga.step.changed", unknownStepStatus);
-        assertThat(deadLetter(LIMIT.toMillis())).isEqualTo(unknownStepStatus);
+        waitForDeadLetter(unknownStepStatus);
         sendRaw("package.status.changed", unknownStatus);
-        assertThat(deadLetter(LIMIT.toMillis())).isEqualTo(unknownStatus);
+        waitForDeadLetter(unknownStatus);
         sendRaw("order.confirmed", noReferences);
-        assertThat(deadLetter(LIMIT.toMillis())).isEqualTo(noReferences);
+        waitForDeadLetter(noReferences);
         sendRaw("order.rejected", noReason);
-        assertThat(deadLetter(LIMIT.toMillis())).isEqualTo(noReason);
+        waitForDeadLetter(noReason);
         sendRaw("package.status.changed", unknownOrder);
-        assertThat(deadLetter(LIMIT.toMillis())).isEqualTo(unknownOrder);
+        waitForDeadLetter(unknownOrder);
     }
 
     /** RabbitMQ counts every try, and after 20 tries it moves the event to the dead letter queue. */
@@ -249,7 +245,7 @@ class OrderProgressTest {
         // Our own question can still get one of the closed connections, so it is asked again too.
         await().atMost(LIMIT).ignoreExceptionsInstanceOf(DataAccessException.class).until(() -> savedEvents() == 1);
         assertThat(status()).isEqualTo("PROCESSING");
-        assertThat(deadLetter(100)).isNull();
+        assertThat(deadLetters()).isZero();
     }
 
     // ---- helpers
@@ -330,9 +326,14 @@ class OrderProgressTest {
                 .param("id", UUID.fromString(orderId)).query(String.class).single();
     }
 
-    private String deadLetter(long waitMillis) {
-        Message message = rabbit.receive(IntegrationEventQueue.DEAD_NAME, waitMillis);
-        return message == null ? null : new String(message.getBody(), StandardCharsets.UTF_8);
+    /** The service takes each message out of the dead letter queue and saves it in this table. */
+    private void waitForDeadLetter(String content) {
+        await().atMost(LIMIT).until(() -> jdbc.sql("SELECT count(*) FROM dead_letter WHERE content = :content")
+                .param("content", content.getBytes(StandardCharsets.UTF_8)).query(Long.class).single() == 1);
+    }
+
+    private long deadLetters() {
+        return jdbc.sql("SELECT count(*) FROM dead_letter").query(Long.class).single();
     }
 
     private String bodyOf(MvcTestResult result) {
