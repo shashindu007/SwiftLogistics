@@ -2,7 +2,6 @@ package lk.swiftlogistics.integration.events;
 
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
-import java.time.Duration;
 import java.util.Set;
 import lk.swiftlogistics.integration.saga.Sagas;
 import org.slf4j.Logger;
@@ -20,22 +19,24 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * There are two kinds of errors:
  * - The content is broken: it will never work, so the event goes to the dead letter queue.
- * - Everything else, for example our database is down: the event goes back to the queue and comes again.
+ * - Everything else, for example our database is down: we wait until the database answers. Then the event goes back
+ *   to the queue and comes again.
  */
 @Component
 class OrderReceivedListener {
 
     private static final Logger log = LoggerFactory.getLogger(OrderReceivedListener.class);
-    private static final Duration PAUSE = Duration.ofSeconds(2);
 
     private final Sagas sagas;
     private final JsonMapper json;
     private final Validator validator;
+    private final OwnDatabase database;
 
-    OrderReceivedListener(Sagas sagas, JsonMapper json, Validator validator) {
+    OrderReceivedListener(Sagas sagas, JsonMapper json, Validator validator, OwnDatabase database) {
         this.sagas = sagas;
         this.json = json;
         this.validator = validator;
+        this.database = database;
     }
 
     @RabbitListener(queues = QueueConfig.ORDER_RECEIVED_QUEUE)
@@ -47,8 +48,9 @@ class OrderReceivedListener {
             throw broken("The database refuses the content", exception);
         } catch (RuntimeException exception) {
             log.warn("{} is tried again: {}", event.data().orderNumber(), exception.getMessage());
-            // Without the pause, the event would come back hundreds of times per second.
-            Thread.sleep(PAUSE);
+            // RabbitMQ counts how often an event comes back. After 20 times, it goes to the dead letter queue.
+            // So we keep the event here as long as our database is down.
+            database.waitUntilItAnswers();
             throw exception;
         }
     }

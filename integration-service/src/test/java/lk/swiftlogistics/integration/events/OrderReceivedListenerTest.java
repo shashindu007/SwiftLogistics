@@ -30,6 +30,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.util.StringUtils;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -38,6 +39,7 @@ import tools.jackson.databind.json.JsonMapper;
 class OrderReceivedListenerTest {
 
     private static final Duration LIMIT = Duration.ofSeconds(30);
+    private static final Duration DATABASE_DOWN = Duration.ofSeconds(15);
     private static final AtomicInteger LAST_NUMBER = new AtomicInteger(1000);
 
     @Autowired
@@ -146,15 +148,17 @@ class OrderReceivedListenerTest {
         assertThat(sagasOf(order)).isEqualTo(1);
     }
 
+    /** RabbitMQ counts every try, and after 20 tries it moves the event to the dead letter queue. */
     @Test
-    void anEventIsTriedAgainWhileTheDatabaseIsDown(CapturedOutput log) throws Exception {
+    void anEventWaitsWhileTheDatabaseIsDownAndCostsOnlyOneTry(CapturedOutput log) throws Exception {
         String order = newOrder();
 
         databaseControl("ALTER DATABASE test ALLOW_CONNECTIONS false");
         databaseControl("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'test'");
         try {
             send(event(UUID.randomUUID(), order));
-            await().atMost(LIMIT).until(() -> log.getOut().contains(order + " is tried again"));
+            await().atMost(LIMIT).until(() -> failedTries(log, order) == 1);
+            await().during(DATABASE_DOWN).atMost(LIMIT).until(() -> failedTries(log, order) == 1);
         } finally {
             databaseControl("ALTER DATABASE test ALLOW_CONNECTIONS true");
         }
@@ -170,6 +174,10 @@ class OrderReceivedListenerTest {
     private void databaseControl(String sql) throws Exception {
         assertThat(postgres.execInContainer("psql", "-U", postgres.getUsername(), "-d", "postgres", "-c", sql)
                 .getExitCode()).isZero();
+    }
+
+    private int failedTries(CapturedOutput log, String order) {
+        return StringUtils.countOccurrencesOf(log.getOut(), order + " is tried again");
     }
 
     private String newOrder() {

@@ -19,6 +19,7 @@ import lk.swiftlogistics.order.IntegrationTest;
 import lk.swiftlogistics.order.TestUsers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.amqp.core.AmqpAdmin;
@@ -26,16 +27,23 @@ import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageBuilder;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
+import org.springframework.util.StringUtils;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** The test plays integration-service: it sends the events that match the contracts. */
 @IntegrationTest
+@ExtendWith(OutputCaptureExtension.class)
 class OrderProgressTest {
 
     private static final Duration LIMIT = Duration.ofSeconds(30);
+    private static final Duration DATABASE_DOWN = Duration.ofSeconds(15);
 
     @Autowired
     MockMvcTester mvc;
@@ -47,6 +55,8 @@ class OrderProgressTest {
     AmqpAdmin rabbitAdmin;
     @Autowired
     JdbcClient jdbc;
+    @Autowired
+    PostgreSQLContainer postgres;
 
     private Cookie client;
     private String orderId;
@@ -158,10 +168,39 @@ class OrderProgressTest {
         assertThat(deadLetter(LIMIT.toMillis())).isEqualTo(unknownOrder);
     }
 
+    /** RabbitMQ counts every try, and after 20 tries it moves the event to the dead letter queue. */
+    @Test
+    void anEventWaitsWhileTheDatabaseIsDownAndCostsOnlyOneTry(CapturedOutput log) throws Exception {
+        databaseControl("ALTER DATABASE test ALLOW_CONNECTIONS false");
+        databaseControl("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'test'");
+        try {
+            send("saga.step.changed", 2, "\"step\": \"CMS\", \"status\": \"RUNNING\"");
+            await().atMost(LIMIT).until(() -> failedTries(log) == 1);
+            await().during(DATABASE_DOWN).atMost(LIMIT).until(() -> failedTries(log) == 1);
+        } finally {
+            databaseControl("ALTER DATABASE test ALLOW_CONNECTIONS true");
+        }
+
+        // Our own question can still get one of the closed connections, so it is asked again too.
+        await().atMost(LIMIT).ignoreExceptionsInstanceOf(DataAccessException.class).until(() -> savedEvents() == 1);
+        assertThat(status()).isEqualTo("PROCESSING");
+        assertThat(deadLetter(100)).isNull();
+    }
+
     // ---- helpers
 
     private static final String REFERENCES =
             "\"references\": {\"CMS\": \"CMS-1\", \"WMS\": \"PKG-1\", \"ROS\": \"STOP-1\"}";
+
+    /** Works through another database, so it also works while the test database refuses every connection. */
+    private void databaseControl(String sql) throws Exception {
+        assertThat(postgres.execInContainer("psql", "-U", postgres.getUsername(), "-d", "postgres", "-c", sql)
+                .getExitCode()).isZero();
+    }
+
+    private int failedTries(CapturedOutput log) {
+        return StringUtils.countOccurrencesOf(log.getOut(), "for order " + orderId + " is tried again");
+    }
 
     private String send(String type, int sequence, String data) throws IOException {
         String event = """

@@ -12,7 +12,8 @@ RabbitMQ, with these rules:
 - Each reader creates its own queue. `integration-service` has `integration.order-received`.
 - The queue is a quorum queue. RabbitMQ writes each message to disk before it says "ok".
 - A message with broken content goes to `integration.order-received.dead`. So it cannot block the others, and it is not lost.
-- `integration-service` decides which message is broken. For every other error, for example when its database is down, the message goes back to the queue and comes again, without a limit. RabbitMQ does not count these tries.
+- The reader decides which message is broken. After every other error, the message goes back to the queue and comes again. RabbitMQ counts these tries, and after 20 of them it moves the message to the dead letter queue.
+- So a reader never gives a message back while its own database is down. It keeps the message and waits until the database answers. Then a long failure costs one try, and no good order is stopped.
 
 ## Other options
 

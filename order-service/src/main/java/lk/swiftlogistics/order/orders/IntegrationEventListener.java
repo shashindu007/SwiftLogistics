@@ -2,7 +2,6 @@ package lk.swiftlogistics.order.orders;
 
 import jakarta.validation.Validator;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.AmqpRejectAndDontRequeueException;
@@ -18,22 +17,24 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * There are two kinds of errors:
  * - The content is broken: it will never work, so the event goes to the dead letter queue.
- * - Everything else, for example our database is down: the event goes back to the queue and comes again.
+ * - Everything else, for example our database is down: we wait until the database answers. Then the event goes back
+ *   to the queue and comes again.
  */
 @Component
 class IntegrationEventListener {
 
     private static final Logger log = LoggerFactory.getLogger(IntegrationEventListener.class);
-    private static final Duration PAUSE = Duration.ofSeconds(2);
 
     private final OrderProgress progress;
     private final JsonMapper json;
     private final Validator validator;
+    private final OwnDatabase database;
 
-    IntegrationEventListener(OrderProgress progress, JsonMapper json, Validator validator) {
+    IntegrationEventListener(OrderProgress progress, JsonMapper json, Validator validator, OwnDatabase database) {
         this.progress = progress;
         this.json = json;
         this.validator = validator;
+        this.database = database;
     }
 
     @RabbitListener(queues = IntegrationEventQueue.NAME)
@@ -46,8 +47,9 @@ class IntegrationEventListener {
             throw broken("The database refuses the content", exception);
         } catch (RuntimeException exception) {
             log.warn("{} for order {} is tried again: {}", event.type(), event.orderId(), exception.getMessage());
-            // Without the pause, the event would come back hundreds of times per second.
-            Thread.sleep(PAUSE);
+            // RabbitMQ counts how often an event comes back. After 20 times, it goes to the dead letter queue.
+            // So we keep the event here as long as our database is down.
+            database.waitUntilItAnswers();
             throw exception;
         }
     }
