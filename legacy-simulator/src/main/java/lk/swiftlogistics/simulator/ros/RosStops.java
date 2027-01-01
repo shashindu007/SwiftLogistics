@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import lk.swiftlogistics.simulator.control.ActiveOrders;
 import lk.swiftlogistics.simulator.control.FailureMode;
 import lk.swiftlogistics.simulator.control.LegacySystem;
 import lk.swiftlogistics.simulator.control.Switches;
@@ -17,7 +18,7 @@ import org.springframework.stereotype.Component;
  * Everything is in memory, so a restart deletes it. The methods are synchronized: one request at a time.
  */
 @Component
-class RosStops {
+class RosStops implements ActiveOrders {
 
     private static final Logger log = LoggerFactory.getLogger(RosStops.class);
 
@@ -72,6 +73,16 @@ class RosStops {
 
     synchronized List<Stop> getAll(List<String> stopIds) {
         return stopIds.stream().distinct().map(this::get).toList();
+    }
+
+    @Override
+    public LegacySystem system() {
+        return LegacySystem.ROS;
+    }
+
+    @Override
+    public synchronized List<String> activeOrderNumbers() {
+        return byId.values().stream().map(stop -> stop.content().orderNumber()).toList();
     }
 
     private Stop get(String stopId) {

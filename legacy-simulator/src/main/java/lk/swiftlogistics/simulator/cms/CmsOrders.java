@@ -1,8 +1,10 @@
 package lk.swiftlogistics.simulator.cms;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import lk.swiftlogistics.simulator.cms.xml.ErrorCode;
+import lk.swiftlogistics.simulator.control.ActiveOrders;
 import lk.swiftlogistics.simulator.control.FailureMode;
 import lk.swiftlogistics.simulator.control.LegacySystem;
 import lk.swiftlogistics.simulator.control.Switches;
@@ -15,7 +17,7 @@ import org.springframework.stereotype.Component;
  * Everything is in memory, so a restart deletes it. The methods are synchronized: one request at a time.
  */
 @Component
-class CmsOrders {
+class CmsOrders implements ActiveOrders {
 
     private static final Logger log = LoggerFactory.getLogger(CmsOrders.class);
 
@@ -61,6 +63,19 @@ class CmsOrders {
 
     synchronized CmsOrder get(String orderNumber) {
         return known(byReference.get(referenceByNumber.get(orderNumber)), orderNumber);
+    }
+
+    @Override
+    public LegacySystem system() {
+        return LegacySystem.CMS;
+    }
+
+    @Override
+    public synchronized List<String> activeOrderNumbers() {
+        return byReference.values().stream()
+                .filter(order -> !order.cancelled())
+                .map(order -> order.content().orderNumber())
+                .toList();
     }
 
     private CmsOrder sameOrder(CmsOrder order, CmsOrder.Content content) {

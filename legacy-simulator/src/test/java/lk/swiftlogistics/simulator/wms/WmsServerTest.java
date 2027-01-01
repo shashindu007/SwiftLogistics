@@ -60,6 +60,21 @@ class WmsServerTest {
         }
     }
 
+    @Test
+    void theComparisonSeesOnlyActivePackagesAlsoWhileTheWmsIsDown() throws IOException {
+        String active = newOrder();
+        String cancelled = newOrder();
+        try (Client client = new Client(NO_OLD_EVENTS)) {
+            client.ask(register(active, active + "-WMS", 1200));
+            String number = client.ask(register(cancelled, cancelled + "-WMS", 1200)).get("package");
+            client.ask(WmsMessage.of("CANCEL").with("package", number));
+        }
+        switches.set(LegacySystem.WMS, FailureMode.DOWN);
+
+        assertThat(mvc.get().uri("/simulator/orders/WMS")).hasStatusOk().bodyJson().extractingPath("$").asArray()
+                .containsOnlyOnce(active).doesNotContain(cancelled);
+    }
+
     // ---- the same request more than once
 
     @Test

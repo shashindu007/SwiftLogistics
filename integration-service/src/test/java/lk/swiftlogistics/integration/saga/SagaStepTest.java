@@ -110,6 +110,24 @@ class SagaStepTest {
                 .isInstanceOf(RuntimeException.class);
     }
 
+    /** "Not active" and "we do not know" must be different answers. The comparison needs this. */
+    @ParameterizedTest
+    @ValueSource(strings = {"CMS", "WMS", "ROS"})
+    void findReturnsTheReferenceOnlyWhileTheOrderIsActive(String system) {
+        DeliveryOrder order = newOrder();
+        assertThat(step(system).find(order.orderNumber())).as("unknown").isEmpty();
+
+        String reference = step(system).execute(order);
+        assertThat(step(system).find(order.orderNumber())).contains(reference);
+
+        simulator.turn(system, "DOWN");
+        assertThat(catchThrowable(() -> step(system).find(order.orderNumber()))).isInstanceOf(RuntimeException.class);
+
+        simulator.turn(system, "NORMAL");
+        await().atMost(Duration.ofSeconds(20)).ignoreExceptions().untilAsserted(() -> step(system).undo(order));
+        assertThat(step(system).find(order.orderNumber())).as("cancelled").isEmpty();
+    }
+
     @Test
     void aStoppedSystemIsATemporaryErrorAndWorksAgainLater() {
         simulator.stop();

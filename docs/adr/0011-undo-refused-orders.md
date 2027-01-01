@@ -26,5 +26,5 @@ Only a clear "no" from a system rejects an order. Every other error is temporary
 
 - A rejected order is active in no system.
 - For a short time, some systems have an order that will be cancelled. The warehouse can already have packed it.
-- A very slow system can save an order after we undid it. A regular comparison of all systems must find such orders.
+- A very slow system can save an order after we undid it. The comparison of all systems finds such orders (see [decision 14](0014-comparison.md)).
 - An operator sees every order that waits or needs attention. The data comes with events, so the list also works while `integration-service` is down. The client only sees that the order is still `PROCESSING`.

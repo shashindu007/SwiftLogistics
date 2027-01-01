@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import lk.swiftlogistics.simulator.control.ActiveOrders;
 import lk.swiftlogistics.simulator.control.FailureMode;
 import lk.swiftlogistics.simulator.control.LegacySystem;
 import lk.swiftlogistics.simulator.control.Switches;
@@ -19,7 +20,7 @@ import org.springframework.stereotype.Component;
  * Everything is in memory, so a restart deletes it. The methods are synchronized: one request at a time.
  */
 @Component
-class WmsPackages {
+class WmsPackages implements ActiveOrders {
 
     private static final Logger log = LoggerFactory.getLogger(WmsPackages.class);
 
@@ -68,6 +69,19 @@ class WmsPackages {
 
     synchronized WmsPackage find(String order) {
         return known(byNumber.get(numberByOrder.get(order)), order);
+    }
+
+    @Override
+    public LegacySystem system() {
+        return LegacySystem.WMS;
+    }
+
+    @Override
+    public synchronized List<String> activeOrderNumbers() {
+        return byNumber.values().stream()
+                .filter(each -> each.status() != Status.CANCELLED)
+                .map(WmsPackage::order)
+                .toList();
     }
 
     /** The warehouse workers pack every package that has waited long enough. */

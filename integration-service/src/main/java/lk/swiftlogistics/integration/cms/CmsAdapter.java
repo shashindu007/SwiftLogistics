@@ -1,5 +1,6 @@
 package lk.swiftlogistics.integration.cms;
 
+import java.util.Optional;
 import lk.swiftlogistics.integration.cms.xml.CancelOrderRequest;
 import lk.swiftlogistics.integration.cms.xml.CmsError;
 import lk.swiftlogistics.integration.cms.xml.CreateOrderRequest;
@@ -7,6 +8,7 @@ import lk.swiftlogistics.integration.cms.xml.CreateOrderResponse;
 import lk.swiftlogistics.integration.cms.xml.ErrorCode;
 import lk.swiftlogistics.integration.cms.xml.GetOrderRequest;
 import lk.swiftlogistics.integration.cms.xml.GetOrderResponse;
+import lk.swiftlogistics.integration.cms.xml.OrderStatus;
 import lk.swiftlogistics.integration.saga.DeliveryOrder;
 import lk.swiftlogistics.integration.saga.SagaStep;
 import lk.swiftlogistics.integration.saga.StepRefusedException;
@@ -63,17 +65,25 @@ class CmsAdapter implements SagaStep {
 
     @Override
     public void undo(DeliveryOrder order) {
+        find(order.orderNumber()).ifPresent(reference -> {
+            CancelOrderRequest cancel = new CancelOrderRequest();
+            cancel.setCmsReference(reference);
+            cms.marshalSendAndReceive(cancel);
+        });
+    }
+
+    @Override
+    public Optional<String> find(String orderNumber) {
         GetOrderRequest question = new GetOrderRequest();
-        question.setOrderNumber(order.orderNumber());
+        question.setOrderNumber(orderNumber);
         try {
             GetOrderResponse found = (GetOrderResponse) cms.marshalSendAndReceive(question);
-            CancelOrderRequest cancel = new CancelOrderRequest();
-            cancel.setCmsReference(found.getCmsReference());
-            cms.marshalSendAndReceive(cancel);
+            return found.getStatus() == OrderStatus.ACTIVE ? Optional.of(found.getCmsReference()) : Optional.empty();
         } catch (SoapFaultClientException fault) {
-            if (!saysUnknownOrder(fault)) {
-                throw fault;
+            if (saysUnknownOrder(fault)) {
+                return Optional.empty();
             }
+            throw fault;
         }
     }
 

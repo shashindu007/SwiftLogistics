@@ -2,6 +2,7 @@ package lk.swiftlogistics.simulator.control;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.jayway.jsonpath.JsonPath;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -69,6 +70,21 @@ class SwitchesTest {
 
         turn("ROS", "NORMAL");
         assertThat(find(order)).hasStatusOk().bodyText().contains(order);
+    }
+
+    @Test
+    void theComparisonSeesOnlyActiveStopsAlsoWhileTheRosIsDown() {
+        String active = newOrder();
+        String removed = newOrder();
+        add(active);
+        add(removed);
+        String stopId = JsonPath.read(new String(find(removed).getResponse().getContentAsByteArray()), "$[0].stopId");
+        mvc.delete().uri("/ros/v1/stops/" + stopId).header("X-Api-Key", "test-key").exchange();
+        turn("ROS", "DOWN");
+
+        assertThat(mvc.get().uri("/simulator/orders/ROS")).hasStatusOk().bodyJson().extractingPath("$").asArray()
+                .containsOnlyOnce(active).doesNotContain(removed);
+        assertThat(mvc.get().uri("/simulator/orders/SAP")).hasStatus(HttpStatus.BAD_REQUEST);
     }
 
     @Test

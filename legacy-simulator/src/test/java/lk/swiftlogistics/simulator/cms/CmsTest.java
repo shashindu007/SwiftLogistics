@@ -40,6 +40,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.oxm.jaxb.Jaxb2Marshaller;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.ws.client.WebServiceTransportException;
 import org.springframework.ws.client.core.WebServiceTemplate;
 import org.springframework.ws.soap.client.SoapFaultClientException;
@@ -54,6 +55,8 @@ class CmsTest {
     int port;
     @Autowired
     Switches switches;
+    @Autowired
+    MockMvcTester mvc;
 
     private final Jaxb2Marshaller xml = new Jaxb2Marshaller();
     private final WebServiceTemplate cms = new WebServiceTemplate(xml);
@@ -93,6 +96,18 @@ class CmsTest {
         assertThat(cancel(reference)).isEqualTo(OrderStatus.CANCELLED);
         assertThat(cancel(reference)).isEqualTo(OrderStatus.CANCELLED);
         assertThat(get(request.getOrderNumber()).getStatus()).isEqualTo(OrderStatus.CANCELLED);
+    }
+
+    @Test
+    void theComparisonSeesOnlyActiveOrdersAlsoWhileTheCmsIsDown() {
+        CreateOrderRequest active = newOrder();
+        CreateOrderRequest cancelled = newOrder();
+        create(active);
+        cancel(create(cancelled));
+        switches.set(LegacySystem.CMS, FailureMode.DOWN);
+
+        assertThat(mvc.get().uri("/simulator/orders/CMS")).hasStatusOk().bodyJson().extractingPath("$").asArray()
+                .containsOnlyOnce(active.getOrderNumber()).doesNotContain(cancelled.getOrderNumber());
     }
 
     @Test

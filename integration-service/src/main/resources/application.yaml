@@ -54,3 +54,10 @@ ros:
 
 server:
   port: 8081
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # "comparison" shows the differences between our orders and the CMS, the WMS and the ROS.
+        include: health,comparison

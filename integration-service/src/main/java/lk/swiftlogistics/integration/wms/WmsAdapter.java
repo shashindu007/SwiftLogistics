@@ -2,6 +2,7 @@ package lk.swiftlogistics.integration.wms;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.Optional;
 import lk.swiftlogistics.integration.saga.DeliveryOrder;
 import lk.swiftlogistics.integration.saga.SagaStep;
 import lk.swiftlogistics.integration.saga.StepRefusedException;
@@ -44,15 +45,31 @@ class WmsAdapter implements SagaStep {
 
     @Override
     public void undo(DeliveryOrder order) {
+        find(order.orderNumber()).ifPresent(this::cancel);
+    }
+
+    private void cancel(String packageNumber) {
         try {
-            WmsMessage found = wms.ask(WmsMessage.of("QUERY").with("order", order.orderNumber()));
-            if (found.type().equals("REFUSED") && found.get("code").equals("UNKNOWN_PACKAGE")) {
-                return;
-            }
-            WmsMessage answer = wms.ask(WmsMessage.of("CANCEL").with("package", found.get("package")));
+            WmsMessage answer = wms.ask(WmsMessage.of("CANCEL").with("package", packageNumber));
             if (!answer.type().equals("OK")) {
                 throw new IOException("The WMS answered " + answer.toText());
             }
+        } catch (IOException problem) {
+            throw new UncheckedIOException(problem);
+        }
+    }
+
+    @Override
+    public Optional<String> find(String orderNumber) {
+        try {
+            WmsMessage answer = wms.ask(WmsMessage.of("QUERY").with("order", orderNumber));
+            if (answer.type().equals("REFUSED") && answer.get("code").equals("UNKNOWN_PACKAGE")) {
+                return Optional.empty();
+            }
+            if (!answer.type().equals("OK")) {
+                throw new IOException("The WMS answered " + answer.toText());
+            }
+            return answer.get("status").equals("CANCELLED") ? Optional.empty() : Optional.of(answer.get("package"));
         } catch (IOException problem) {
             throw new UncheckedIOException(problem);
         }
