@@ -25,4 +25,5 @@ One order must reach three systems: the CMS, the WMS and the ROS. No transaction
 - The tables `saga` and `saga_step` show the state of every order, with the number of attempts and the last error.
 - `integration-service` can run in more than one copy.
 - An order is confirmed only after all three systems have it. Before that, some systems already know the order and others do not.
+- The warehouse can pack a package before the order is confirmed. `integration-service` saves this, but tells `order-service` only after the confirmation. So a client never sees `READY` and later `REJECTED`.
 - The steps of one order run one after the other. This is slower than all at once, but easier to undo.

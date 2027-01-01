@@ -15,6 +15,14 @@ class SagaRepository {
     private record FinishedStep(String step, String reference) {
     }
 
+    /** The saga to which a package belongs. */
+    record PackageOwner(UUID orderId, boolean confirmed) {
+    }
+
+    /** What the warehouse said last about a package. */
+    record PackageState(String packageNumber, String packageStatus) {
+    }
+
     private final JdbcClient jdbc;
 
     SagaRepository(JdbcClient jdbc) {
@@ -111,6 +119,35 @@ class SagaRepository {
         return jdbc.sql("SELECT order_id FROM saga WHERE order_number = :orderNumber")
                 .param("orderNumber", orderNumber)
                 .query(UUID.class)
+                .optional();
+    }
+
+    /**
+     * Saves what the warehouse says, and returns the saga, or nothing when we do not know the order.
+     * This method and {@link #confirm} change the same row, so PostgreSQL runs them one after the other.
+     * The second one always sees the result of the first one, and no package is forgotten between them.
+     */
+    Optional<PackageOwner> savePackage(String orderNumber, PackageState state) {
+        return jdbc.sql("""
+                        UPDATE saga SET package_number = :packageNumber, package_status = :packageStatus
+                        WHERE order_number = :orderNumber
+                        RETURNING order_id, status = 'CONFIRMED' AS confirmed
+                        """)
+                .param("orderNumber", orderNumber)
+                .param("packageNumber", state.packageNumber())
+                .param("packageStatus", state.packageStatus())
+                .query(PackageOwner.class)
+                .optional();
+    }
+
+    /** Returns nothing when the warehouse has not packed the package yet. */
+    Optional<PackageState> findPackage(UUID orderId) {
+        return jdbc.sql("""
+                        SELECT package_number, package_status FROM saga
+                        WHERE order_id = :orderId AND package_status IS NOT NULL
+                        """)
+                .param("orderId", orderId)
+                .query(PackageState.class)
                 .optional();
     }
 

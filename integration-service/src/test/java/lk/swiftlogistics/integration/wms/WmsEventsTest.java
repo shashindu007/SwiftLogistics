@@ -19,6 +19,7 @@ import lk.swiftlogistics.integration.IntegrationTest;
 import lk.swiftlogistics.integration.SimulatorProcess;
 import lk.swiftlogistics.integration.saga.DeliveryOrder;
 import lk.swiftlogistics.integration.saga.Sagas;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,11 +51,14 @@ class WmsEventsTest {
     /** Every test starts with an order that the warehouse has packed. */
     @BeforeEach
     void waitForAPackedOrder() {
-        order = new DeliveryOrder(UUID.randomUUID(), "ORD-" + LAST_NUMBER.incrementAndGet(), UUID.randomUUID(),
-                "Tea set", 2, 1200, "Nimal Perera", "12 Galle Road, Colombo 03", 6.9101, 79.8508);
-        sagas.start(order);
+        startANewOrder();
         await().atMost(LIMIT).until(() -> !packageEvents().isEmpty());
         packageNumber = JsonPath.read(packageEvents().getFirst(), "$.data.packageNumber");
+    }
+
+    @AfterEach
+    void repair() {
+        simulator.turn("ROS", "NORMAL");
     }
 
     @Test
@@ -79,6 +83,47 @@ class WmsEventsTest {
 
         await().atMost(LIMIT).until(() -> packageEvents().size() == 2);
     }
+
+    // ---- the warehouse is faster than the ROS
+
+    @Test
+    void aPackedPackageIsReportedOnlyAfterTheConfirmation() {
+        startAnOrderThatIsPackedBeforeTheRosHasIt();
+        assertThat(packageEvents()).isEmpty();
+
+        simulator.turn("ROS", "NORMAL");
+
+        await().atMost(LIMIT).until(() -> !packageEvents().isEmpty());
+        assertThat(packageEvents()).singleElement()
+                .satisfies(event -> assertThat(JsonPath.<String>read(event, "$.data.status")).isEqualTo("READY"));
+        assertThat(eventTypesInSendingOrder()).endsWith("order.confirmed", "package.status.changed");
+        assertThat(eventTypesInSendingOrder()).isEqualTo(eventTypesBySequence());
+    }
+
+    @Test
+    void aPackageThatIsAlreadyLoadedIsReportedOnce() {
+        startAnOrderThatIsPackedBeforeTheRosHasIt();
+        simulator.load(savedPackage("package_number"));
+        await().atMost(LIMIT).until(() -> "LOADED".equals(savedPackage("package_status")));
+
+        simulator.turn("ROS", "NORMAL");
+
+        await().atMost(LIMIT).until(() -> !packageEvents().isEmpty());
+        assertThat(packageEvents()).singleElement()
+                .satisfies(event -> assertThat(JsonPath.<String>read(event, "$.data.status")).isEqualTo("LOADED"));
+    }
+
+    @Test
+    void aPackedPackageOfARefusedOrderIsNeverReported() {
+        startAnOrderThatIsPackedBeforeTheRosHasIt();
+
+        simulator.turn("ROS", "REFUSE");
+
+        await().atMost(LIMIT).until(() -> eventTypesBySequence().contains("order.rejected"));
+        assertThat(packageEvents()).isEmpty();
+    }
+
+    // ---- the same event again
 
     @Test
     void theSameEventAndAnOlderEventAreIgnored() {
@@ -107,6 +152,37 @@ class WmsEventsTest {
             status.setRollbackOnly();
             test.accept(events.lastSeq() + 1);
         });
+    }
+
+    private void startANewOrder() {
+        order = new DeliveryOrder(UUID.randomUUID(), "ORD-" + LAST_NUMBER.incrementAndGet(), UUID.randomUUID(),
+                "Tea set", 2, 1200, "Nimal Perera", "12 Galle Road, Colombo 03", 6.9101, 79.8508);
+        sagas.start(order);
+    }
+
+    private void startAnOrderThatIsPackedBeforeTheRosHasIt() {
+        simulator.turn("ROS", "DOWN");
+        startANewOrder();
+        await().atMost(LIMIT).until(() -> "READY".equals(savedPackage("package_status")));
+    }
+
+    private String savedPackage(String column) {
+        return jdbc.sql("SELECT coalesce(" + column + ", '') FROM saga WHERE order_id = :id")
+                .param("id", order.orderId()).query(String.class).single();
+    }
+
+    /** The same order as in OutboxRepository. */
+    private List<String> eventTypesInSendingOrder() {
+        return eventTypes("created_at, event_id");
+    }
+
+    private List<String> eventTypesBySequence() {
+        return eventTypes("(payload::json ->> 'sequence')::int");
+    }
+
+    private List<String> eventTypes(String sorting) {
+        return jdbc.sql("SELECT type FROM outbox WHERE order_id = :id ORDER BY " + sorting)
+                .param("id", order.orderId()).query(String.class).list();
     }
 
     private List<String> packageEvents() {

@@ -6,6 +6,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import lk.swiftlogistics.integration.outbox.Outbox;
+import lk.swiftlogistics.integration.saga.SagaRepository.PackageOwner;
+import lk.swiftlogistics.integration.saga.SagaRepository.PackageState;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -107,6 +109,9 @@ public class Sagas {
         if (sagas.confirm(order.orderId())) {
             send("order.confirmed", order.orderId(), new OrderConfirmed(order.orderNumber(), references(order)));
             log.info("{} is confirmed", order.orderNumber());
+            // The warehouse was faster than the ROS. Now order-service can hear it too.
+            sagas.findPackage(order.orderId())
+                    .ifPresent(state -> sendPackage(order.orderId(), order.orderNumber(), state));
         }
     }
 
@@ -150,15 +155,24 @@ public class Sagas {
 
     // ---- events of the warehouse
 
-    /** The warehouse packed the package or loaded it. This can happen before the saga is confirmed. */
+    /**
+     * The warehouse packed the package or loaded it. This can happen before the ROS has the order, and the ROS can
+     * still refuse it. So we only save it until the saga is confirmed, and {@link #confirm} sends it.
+     */
     @Transactional
     public void packageChanged(String orderNumber, String packageNumber, String status) {
-        Optional<UUID> orderId = sagas.findOrderId(orderNumber);
-        if (orderId.isEmpty()) {
+        PackageState state = new PackageState(packageNumber, status);
+        Optional<PackageOwner> saga = sagas.savePackage(orderNumber, state);
+        if (saga.isEmpty()) {
             log.warn("The WMS sent {} for {}, but we do not know this order", status, orderNumber);
-            return;
+        } else if (saga.get().confirmed()) {
+            sendPackage(saga.get().orderId(), orderNumber, state);
         }
-        send("package.status.changed", orderId.get(), new PackageChanged(orderNumber, packageNumber, status));
+    }
+
+    private void sendPackage(UUID orderId, String orderNumber, PackageState state) {
+        send("package.status.changed", orderId,
+                new PackageChanged(orderNumber, state.packageNumber(), state.packageStatus()));
     }
 
     private void send(String type, UUID orderId, Object data) {

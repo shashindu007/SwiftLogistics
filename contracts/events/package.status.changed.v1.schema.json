@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "package.status.changed, version 1",
-  "description": "The warehouse packed a package or loaded it on the vehicle. Sent by integration-service to the exchange swift.events with the routing key package.status.changed. The same event can arrive more than once, always with the same eventId, and events can arrive in the wrong order, also before order.confirmed. A reader must ignore fields that it does not know.",
+  "description": "The warehouse packed a package or loaded it on the vehicle. It is sent only after the order is confirmed, so all three systems have the order. When the warehouse did both before that, only LOADED is sent. Sent by integration-service to the exchange swift.events with the routing key package.status.changed. The same event can arrive more than once, always with the same eventId, and events can arrive in the wrong order, also before order.confirmed. A reader must ignore fields that it does not know.",
   "type": "object",
   "required": ["eventId", "type", "version", "occurredAt", "orderId", "sequence", "data"],
   "properties": {
@@ -10,7 +10,7 @@
     "version": { "const": 1 },
     "occurredAt": { "type": "string", "format": "date-time", "description": "UTC" },
     "orderId": { "type": "string", "format": "uuid" },
-    "sequence": { "type": "integer", "minimum": 2, "description": "Counts the events of one order. Number 1 is order.received." },
+    "sequence": { "type": "integer", "minimum": 2, "description": "Counts the events of one order. Number 1 is order.received. This number is always higher than the one of order.confirmed." },
     "data": {
       "type": "object",
       "required": ["orderNumber", "packageNumber", "status"],
