@@ -35,6 +35,7 @@ paths:
               schema: { $ref: '#/components/schemas/Account' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '409': { $ref: '#/components/responses/EmailUsed' }
+        '503': { $ref: '#/components/responses/NotAvailable' }
 
   /auth/login:
     post:
@@ -91,6 +92,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Account' }
         '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '503': { $ref: '#/components/responses/NotAvailable' }
 
   /drivers:
     post:
@@ -112,6 +114,7 @@ paths:
         '401': { $ref: '#/components/responses/NotLoggedIn' }
         '403': { $ref: '#/components/responses/WrongRole' }
         '409': { $ref: '#/components/responses/EmailUsed' }
+        '503': { $ref: '#/components/responses/NotAvailable' }
 
   /orders:
     post:
@@ -264,6 +267,9 @@ components:
 
     NewOrder:
       type: object
+      description: >
+        The product, the recipient and the address go to the CMS as XML. A character that XML cannot carry,
+        for example a control character, gives 400. Line breaks and tabs are allowed.
       required: [product, quantity, weightGrams, recipientName, address, latitude, longitude, priority]
       properties:
         product: { type: string, minLength: 1, maxLength: 200 }

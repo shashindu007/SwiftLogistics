@@ -127,7 +127,8 @@ class OutboxTest {
     void whenTheOrderCannotBeSavedThereIsNoEvent() {
         long eventsBefore = count("SELECT count(*) FROM outbox");
 
-        assertThat(submit(users.newClient(), newKey(), "Tea \\u0000 set")).hasStatus(HttpStatus.BAD_REQUEST);
+        // PostgreSQL cannot save a zero character.
+        assertThat(submit(users.newClient(), newKey(), "Tea set\", \"note\": \"\\u0000")).hasStatus(HttpStatus.BAD_REQUEST);
 
         assertThat(count("SELECT count(*) FROM outbox")).isEqualTo(eventsBefore);
     }

@@ -28,6 +28,7 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
@@ -158,7 +159,8 @@ class OrderReceivedListenerTest {
             databaseControl("ALTER DATABASE test ALLOW_CONNECTIONS true");
         }
 
-        waitForSaga(order);
+        // Our own question can still get one of the closed connections, so it is asked again too.
+        await().atMost(LIMIT).ignoreExceptionsInstanceOf(DataAccessException.class).until(() -> sagasOf(order) == 1);
         assertThat(deadLetter(100)).isNull();
     }
 

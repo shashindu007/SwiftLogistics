@@ -13,7 +13,7 @@ Only a clear "no" from a system rejects an order. Every other error is temporary
 - **An undo asks with the order number, not with the reference.** After a lost answer, we have no reference.
 - **An undo can be repeated.** "I do not know this order" and "it is already cancelled" are both good answers.
 - **An undo that fails is tried again**, with the same growing delay.
-- **The client sees `REJECTED` and the reason only when everything is undone.** Before that, the order shows `PROCESSING`.
+- **The client sees `REJECTED` and the reason only when everything is undone.** Before that, the order keeps its old status, for example `PROCESSING`.
 
 ## Other options
 
