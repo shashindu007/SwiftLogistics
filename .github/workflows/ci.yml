@@ -15,7 +15,7 @@ jobs:
   build:
     name: Build and test
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -28,3 +28,12 @@ jobs:
       # The tests start real containers. Docker is already installed on this runner.
       - name: Build and test
         run: ./mvnw -B -ntp verify
+
+      # The failure tests start the three programs as own processes, so their logs are not in the output above.
+      - name: Save the logs of the programs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: program-logs
+          path: failure-tests/target/logs/
+          retention-days: 7

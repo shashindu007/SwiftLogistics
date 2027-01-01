@@ -23,13 +23,15 @@
     <!-- Before integration-service, because its tests start the finished simulator. -->
     <module>legacy-simulator</module>
     <module>integration-service</module>
+    <!-- The last one, because it starts the three finished programs. -->
+    <module>failure-tests</module>
   </modules>
 
   <properties>
     <java.version>25</java.version>
   </properties>
 
-  <!-- Every module is a web application with a health address and tests. -->
+  <!-- Every program is a web application with a health address and tests. -->
   <dependencies>
     <dependency>
       <groupId>org.springframework.boot</groupId>
