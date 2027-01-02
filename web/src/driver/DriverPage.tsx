@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { ApiError } from '../api/client'
 import type { DriverRoute, DriverStop } from '../api/types'
 import { StatusLabel } from '../orders/StatusLabel'
 import { DELIVERY_FAILURE } from '../orders/status'
@@ -9,7 +8,7 @@ import { Loading } from '../ui/Loading'
 import { showDay } from '../ui/time'
 import { StopCard } from './StopCard'
 import { useAlarm } from './alarm'
-import { useDriverRoute, useFinishStop, useIsOnline } from './driverApi'
+import { canTryAgain, useDriverRoute, useFinishStop, useIsOnline } from './driverApi'
 import { describeChange } from './routeChanges'
 
 /** The page for the phone of the driver. */
@@ -151,9 +150,8 @@ function NotSaved({ finishing, open }: NotSavedProps) {
   if (!error) {
     return null
   }
-  const isRefused = error instanceof ApiError && [400, 404, 409].includes(error.status)
   const isOpen = open.some((stop) => stop.orderId === variables.orderId)
-  if (!isRefused && !isOpen) {
+  if (canTryAgain(error) && !isOpen) {
     // Only the answer was lost. The result is saved.
     return null
   }
@@ -161,7 +159,7 @@ function NotSaved({ finishing, open }: NotSavedProps) {
     <ErrorBox>
       <p className="text-base font-semibold">{variables.orderNumber} is not saved.</p>
       <p>{error.message}</p>
-      {!isRefused && (
+      {canTryAgain(error) && (
         <Button type="button" className="mt-3 w-full" onClick={() => finishing.mutate(variables)}>
           Try again
         </Button>

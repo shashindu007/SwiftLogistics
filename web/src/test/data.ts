@@ -25,6 +25,7 @@ export const ORDER: Order = {
   id: '01a2d546-0000-7000-8000-00000000000a',
   orderNumber: 'ORD-1001',
   status: 'RECEIVED',
+  hasProof: false,
   priority: 'NORMAL',
   product: 'Flower box',
   quantity: 2,

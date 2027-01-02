@@ -13,7 +13,9 @@ class OrderRepository {
 
     private static final String ORDER_COLUMNS = """
             id, order_number, product, quantity, weight_grams, recipient_name, address,
-            latitude, longitude, priority, note, status, rejection_reason, created_at
+            latitude, longitude, priority, note, status, rejection_reason, created_at,
+            status IN ('DELIVERED', 'DELIVERY_FAILED')
+                AND EXISTS (SELECT 1 FROM delivery_proof WHERE order_id = client_order.id) AS has_proof
             """;
 
     /** The owner check. An operator sees every order, and everybody else sees only their own. */

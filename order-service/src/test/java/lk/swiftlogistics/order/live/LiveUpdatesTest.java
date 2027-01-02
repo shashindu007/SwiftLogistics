@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import lk.swiftlogistics.order.IntegrationTest;
+import lk.swiftlogistics.order.TestRoutes;
 import lk.swiftlogistics.order.TestUsers;
 import lk.swiftlogistics.order.common.OrderChanged;
 import lk.swiftlogistics.order.common.RouteChanged;
@@ -21,7 +22,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
@@ -38,7 +38,7 @@ class LiveUpdatesTest {
     private static final Duration LIMIT = Duration.ofSeconds(30);
 
     @Autowired
-    JdbcClient jdbc;
+    TestRoutes routes;
     @Autowired
     MockMvcTester mvc;
     @Autowired
@@ -124,7 +124,7 @@ class LiveUpdatesTest {
     void theDriverHearsOfTheOrdersOnTheOwnRoute() {
         Cookie driver = users.newDriver();
         String order = submit(users.newClient());
-        putOnARoute(order, idOf(driver));
+        routes.putOnRoute(order, idOf(driver));
         MvcTestResult ofDriver = openStream(driver);
         MvcTestResult ofOtherDriver = openStream(users.newDriver());
         MvcTestResult ofOperator = openStream(users.operator());
@@ -211,22 +211,6 @@ class LiveUpdatesTest {
 
     private String idOf(Cookie user) {
         return JsonPath.read(textOf(mvc.get().uri("/api/v1/auth/me").cookie(user).exchange()), "$.id");
-    }
-
-    private void putOnARoute(String order, String driver) {
-        jdbc.sql("""
-                        WITH plan AS (
-                            INSERT INTO route_plan (id, day, requested_by)
-                            VALUES (uuidv7(), current_date, :driver::uuid) RETURNING id
-                        ), new_route AS (
-                            INSERT INTO route (id, plan_id, day, driver_id, max_weight_grams)
-                            SELECT uuidv7(), id, current_date, :driver::uuid, 1000 FROM plan RETURNING id
-                        )
-                        INSERT INTO route_stop (order_id, route_id, position) SELECT :order::uuid, id, 1 FROM new_route
-                        """)
-                .param("order", order)
-                .param("driver", driver)
-                .update();
     }
 
     private String textOf(MvcTestResult stream) {

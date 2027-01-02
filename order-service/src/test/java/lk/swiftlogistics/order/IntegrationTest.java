@@ -19,7 +19,7 @@ import org.springframework.context.annotation.Import;
         "DEMO_ENABLED=false"
 })
 @AutoConfigureMockMvc
-@Import({TestContainers.class, TestUsers.class})
+@Import({TestContainers.class, TestUsers.class, TestRoutes.class})
 public @interface IntegrationTest {
 
     String JWT_SECRET = "only-for-tests-only-for-tests-only-for-tests";

@@ -14,6 +14,7 @@ export class ApiError extends Error {
 }
 
 interface Options {
+  /** A Blob is sent as it is, for example a picture. Everything else becomes JSON. */
   body?: unknown
   headers?: Record<string, string>
   /** In milliseconds. Without it, the browser decides how long it waits. */
@@ -22,13 +23,14 @@ interface Options {
 
 /** All requests to order-service go through this function. The browser adds the login cookie by itself. */
 export async function request<T>(method: string, path: string, { body, headers, timeout }: Options = {}): Promise<T> {
+  const isJson = body !== undefined && !(body instanceof Blob)
   let response: Response
   let text: string
   try {
     response = await fetch('/api/v1' + path, {
       method,
-      headers: body === undefined ? headers : { ...headers, 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: isJson ? { ...headers, 'Content-Type': 'application/json' } : headers,
+      body: isJson ? JSON.stringify(body) : (body as Blob | undefined),
       signal: timeout === undefined ? undefined : AbortSignal.timeout(timeout),
     })
     // Inside the try, because the connection can also break in the middle of the answer.

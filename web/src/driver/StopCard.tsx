@@ -1,8 +1,6 @@
-import { useState } from 'react'
 import type { DriverStop, StopResult } from '../api/types'
-import { ConfirmButton } from '../ui/ConfirmButton'
 import { showKilograms } from '../ui/units'
-import { FailedForm } from './FailedForm'
+import { AtTheDoor } from './AtTheDoor'
 
 interface Props {
   stop: DriverStop
@@ -15,8 +13,6 @@ interface Props {
 
 /** The stop that the driver works on, with everything that is needed at the door. */
 export function StopCard({ stop, number, isNext, busy, onFinish }: Props) {
-  const [isFailing, setIsFailing] = useState(false)
-
   return (
     <section aria-label={isNext ? 'Next stop' : 'Chosen stop'} className="rounded-lg border-2 border-brand bg-white p-5">
       <p className="flex items-center justify-between font-medium text-brand">
@@ -43,27 +39,8 @@ export function StopCard({ stop, number, isNext, busy, onFinish }: Props) {
       </a>
 
       {stop.status === 'OUT_FOR_DELIVERY' ? (
-        <div className="mt-3 space-y-3 [&>button]:w-full">
-          {isFailing ? (
-            <FailedForm busy={busy} onSave={onFinish} onCancel={() => setIsFailing(false)} />
-          ) : (
-            <>
-              <ConfirmButton
-                label="Delivered"
-                question={`Does ${stop.recipientName} have the package? You cannot change this later.`}
-                busy={busy}
-                onConfirm={() => onFinish({ result: 'DELIVERED' })}
-              />
-              <button
-                type="button"
-                disabled={busy}
-                className="rounded-md border-2 border-danger font-medium text-danger disabled:opacity-60"
-                onClick={() => setIsFailing(true)}
-              >
-                Not delivered
-              </button>
-            </>
-          )}
+        <div className="mt-3">
+          <AtTheDoor stop={stop} busy={busy} onFinish={onFinish} />
         </div>
       ) : (
         <p className="mt-4 rounded-md bg-signal/15 px-4 py-3">This package is not on the vehicle yet.</p>

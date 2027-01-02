@@ -6,6 +6,12 @@ import { problem } from '../test/data'
 import { openPage } from '../test/openPage'
 import { describeChange } from './routeChanges'
 
+// The test browser cannot draw. The real functions are tried in a real browser.
+vi.mock('./picture', () => ({
+  makeSmaller: async (photo: Blob) => photo,
+  toPicture: async () => new Blob(['signature'], { type: 'image/png' }),
+}))
+
 const DRIVER: Account = {
   id: '01a2d546-0000-7000-8000-0000000000d1',
   email: 'kamal@example.com',
@@ -18,6 +24,8 @@ const URGENT = { ...stop('3', '8 Lake Road, Gampaha'), priority: 'HIGH' as const
 const FINISHED_AT = '2027-01-02T05:00:00Z'
 const KANDY_DONE: DriverStop = { ...KANDY, status: 'DELIVERED', finishedAt: FINISHED_AT }
 const RESULT = `/driver/stops/${KANDY.orderId}/result`
+const PROOF = `/driver/stops/${KANDY.orderId}/proof`
+const NO_PICTURE: DriverStop = { ...KANDY, hasProof: false }
 
 let server: FakeServer
 
@@ -54,6 +62,73 @@ test('a delivery needs a second tap, and then the next stop comes', async () => 
   expect(within(screen.getByRole('region', { name: 'Next stop' })).getByText('1 Fort, Galle')).toBeVisible()
   expect(within(screen.getByRole('region', { name: 'Finished' })).getByText('Delivered')).toBeVisible()
   expect(server.sent('POST', RESULT)[0]?.body).toEqual({ result: 'DELIVERED' })
+})
+
+test('first a photo, then the delivery', async () => {
+  const photo = new File(['photo'], 'photo.jpg', { type: 'image/jpeg' })
+  server.on('GET /driver/route', answer(NO_PICTURE, GALLE)).on(`PUT ${PROOF}`, { status: 204 })
+  const user = openPage('/driver')
+
+  const camera = await screen.findByLabelText('Take a photo')
+  expect(screen.queryByRole('button', { name: 'Delivered' })).not.toBeInTheDocument()
+  await user.upload(camera, photo)
+
+  expect(await screen.findByRole('button', { name: 'Delivered' })).toBeVisible()
+  expect(screen.getByText('The picture is saved.')).toBeVisible()
+  const [request] = server.sent('PUT', PROOF)
+  expect(request?.body).toBe(photo)
+  expect(request?.headers, 'the browser writes the type of the picture').toEqual({})
+})
+
+test('a picture that did not arrive can be sent again', async () => {
+  server.on('GET /driver/route', answer(NO_PICTURE)).on(`PUT ${PROOF}`, BROKEN, { status: 204 })
+  const user = openPage('/driver')
+  await user.upload(await screen.findByLabelText('Take a photo'), new File(['photo'], 'photo.jpg', { type: 'image/jpeg' }))
+
+  expect(await screen.findByText('The picture is not saved.')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Try again' }))
+
+  expect(await screen.findByRole('button', { name: 'Delivered' })).toBeVisible()
+  expect(screen.queryByText('The picture is not saved.')).not.toBeInTheDocument()
+  expect(server.sent('PUT', PROOF)).toHaveLength(2)
+})
+
+test('a picture that the server refuses is not sent again', async () => {
+  server.on('GET /driver/route', answer(NO_PICTURE)).on(`PUT ${PROOF}`, problem(413, 'The picture has more than 500 KB'))
+  const user = openPage('/driver')
+  await user.upload(await screen.findByLabelText('Take a photo'), new File(['photo'], 'photo.jpg', { type: 'image/jpeg' }))
+
+  expect(await screen.findByText('The picture has more than 500 KB')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Deliver without a picture' })).toBeVisible()
+})
+
+test('the recipient can sign', async () => {
+  const pen = { beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(), fillRect: vi.fn() }
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(pen as never)
+  HTMLCanvasElement.prototype.setPointerCapture = vi.fn()
+  server.on('GET /driver/route', answer(NO_PICTURE)).on(`PUT ${PROOF}`, { status: 204 })
+  const user = openPage('/driver')
+
+  await user.click(await screen.findByRole('button', { name: 'Signature' }))
+  const field = screen.getByLabelText('Field for the signature')
+  expect(screen.getByRole('button', { name: 'Save the signature' }), 'an empty field').toBeDisabled()
+  await user.pointer([{ keys: '[MouseLeft>]', target: field }, { target: field, coords: { x: 9, y: 9 } }, '[/MouseLeft]'])
+  expect(pen.stroke).toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Save the signature' }))
+
+  expect(await screen.findByRole('button', { name: 'Delivered' })).toBeVisible()
+  expect((server.sent('PUT', PROOF)[0]?.body as Blob).type).toBe('image/png')
+})
+
+test('a broken camera does not stop the driver', async () => {
+  server.on('GET /driver/route', answer(NO_PICTURE, GALLE)).on(`POST ${RESULT}`, answer(KANDY_DONE, GALLE))
+  const user = openPage('/driver')
+
+  await user.click(await screen.findByRole('button', { name: 'Deliver without a picture' }))
+  await user.click(screen.getByRole('button', { name: 'Yes, deliver without a picture' }))
+
+  expect(await screen.findByText(/1 of 2 stops finished/)).toBeVisible()
 })
 
 test('a failed delivery has a reason and a note', async () => {
@@ -183,6 +258,7 @@ function stop(number: string, address: string): DriverStop {
     weightGrams: 1200,
     priority: 'NORMAL',
     status: 'OUT_FOR_DELIVERY',
+    hasProof: true,
   }
 }
 

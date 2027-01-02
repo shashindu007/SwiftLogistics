@@ -274,7 +274,8 @@ class RouteRepository {
     List<DriverRoute.Stop> listDriverStops(UUID driverId, LocalDate day) {
         return jdbc.sql("""
                         SELECT order_id, order_number, recipient_name, address, latitude, longitude, product, quantity,
-                               weight_grams, priority, client_order.note, status, reason, finished_at
+                               weight_grams, priority, client_order.note, status, reason, finished_at,
+                               EXISTS (SELECT 1 FROM delivery_proof WHERE order_id = client_order.id) AS has_proof
                         FROM route_stop
                         JOIN route ON route.id = route_stop.route_id
                         JOIN client_order ON client_order.id = route_stop.order_id

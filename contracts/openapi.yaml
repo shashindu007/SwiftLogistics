@@ -275,6 +275,32 @@ paths:
               schema: { $ref: '#/components/schemas/Problem' }
         '503': { $ref: '#/components/responses/NotAvailable' }
 
+  /orders/{id}/proof:
+    get:
+      tags: [Orders]
+      operationId: getProof
+      summary: The photo or the signature of the driver, as soon as the order is finished
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The picture
+          content:
+            image/jpeg: {}
+            image/png: {}
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '403': { $ref: '#/components/responses/WrongRole' }
+        '404':
+          description: There is no picture, or the order belongs to another client. The answer is the same.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503': { $ref: '#/components/responses/NotAvailable' }
+
   /sagas:
     get:
       tags: [Sagas]
@@ -674,6 +700,48 @@ paths:
         '403': { $ref: '#/components/responses/WrongRole' }
         '503': { $ref: '#/components/responses/NotAvailable' }
 
+  /driver/stops/{orderId}/proof:
+    put:
+      tags: [Driver]
+      operationId: saveProof
+      summary: Save a photo or a signature for one of the own stops (driver only)
+      description: >
+        The content of the request is the picture itself. We look into it and ignore the type that the sender
+        gives. A second picture replaces the first one, until the stop is finished.
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: true
+        description: At most 500 KB (512,000 bytes) and 2000 x 2000 pixels
+        content:
+          image/jpeg: {}
+          image/png: {}
+      responses:
+        '204': { description: The picture is saved }
+        '400':
+          description: This is not a JPEG or PNG picture, or it has too many pixels
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '403': { $ref: '#/components/responses/WrongRole' }
+        '404':
+          description: There is no such stop, or it belongs to another driver
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409':
+          description: The stop is already finished
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '413':
+          description: The picture has more than 500 KB
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503': { $ref: '#/components/responses/NotAvailable' }
+
   /driver/stops/{orderId}/result:
     post:
       tags: [Driver]
@@ -960,7 +1028,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/NewOrder'
         - type: object
-          required: [id, orderNumber, status, createdAt]
+          required: [id, orderNumber, status, hasProof, createdAt]
           properties:
             id: { type: string, format: uuid }
             orderNumber: { type: string, examples: [ORD-1042] }
@@ -968,6 +1036,9 @@ components:
             rejectionReason:
               type: string
               description: Only when the status is REJECTED
+            hasProof:
+              type: boolean
+              description: The order is finished, and /orders/{id}/proof has a photo or a signature
             createdAt: { type: string, format: date-time }
 
     Step:
@@ -1051,7 +1122,7 @@ components:
     DriverStop:
       type: object
       required: [orderId, orderNumber, recipientName, address, latitude, longitude, product, quantity, weightGrams,
-                 priority, status]
+                 priority, status, hasProof]
       properties:
         orderId: { type: string, format: uuid }
         orderNumber: { type: string, examples: [ORD-1042] }
@@ -1066,6 +1137,7 @@ components:
         note: { type: string, description: From the client, for example "ring twice" }
         status: { $ref: '#/components/schemas/OrderStatus' }
         reason: { $ref: '#/components/schemas/DeliveryFailure' }
+        hasProof: { type: boolean, description: The driver has saved a photo or a signature }
         finishedAt: { type: string, format: date-time, description: Empty until the driver was there }
     WaitingOrder:
       type: object

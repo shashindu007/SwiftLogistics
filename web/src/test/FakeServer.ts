@@ -74,7 +74,8 @@ export class FakeServer {
   private async answer(url: string, init: RequestInit): Promise<Response> {
     const method = init.method ?? 'GET'
     const path = url.replace('/api/v1', '')
-    const body = typeof init.body === 'string' ? JSON.parse(init.body) : undefined
+    // Everything else than text is a picture.
+    const body = typeof init.body === 'string' ? JSON.parse(init.body) : init.body
     this.requests.push({ method, path, headers: { ...(init.headers as Record<string, string>) }, body })
 
     const waiting = this.answers.get(`${method} ${path}`)

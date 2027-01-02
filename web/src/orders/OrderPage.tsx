@@ -51,6 +51,7 @@ export function OrderPage({ listPath, children }: Props) {
           </h2>
           {timeline.data && <History timeline={timeline.data} />}
           {timeline.isError && !timeline.data && <ErrorBox>{timeline.error.message}</ErrorBox>}
+          {data.hasProof && <Proof orderId={id} />}
         </section>
         <section aria-labelledby="details">
           <h2 id="details" className="mb-4 font-semibold">
@@ -72,6 +73,23 @@ export function OrderPage({ listPath, children }: Props) {
         </section>
       </div>
     </>
+  )
+}
+
+/** The browser loads the picture with the login cookie, so nobody else can open this address. */
+function Proof({ orderId }: { orderId: string }) {
+  const address = `/api/v1/orders/${orderId}/proof`
+  return (
+    <figure className="mt-6">
+      <a href={address} target="_blank" rel="noreferrer">
+        <img
+          src={address}
+          alt="Photo or signature from the delivery"
+          className="max-h-80 rounded-lg border border-line bg-white"
+        />
+      </a>
+      <figcaption className="mt-1 text-sm text-muted">From the driver, at the door</figcaption>
+    </figure>
   )
 }
 

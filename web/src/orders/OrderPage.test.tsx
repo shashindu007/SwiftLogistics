@@ -46,6 +46,16 @@ test('the client sees why an order was not delivered', async () => {
   expect(await screen.findByText('Nobody was there')).toBeVisible()
 })
 
+test('the client sees the photo of the driver', async () => {
+  server
+    .on(`GET /orders/${ORDER.id}`, { status: 200, body: { ...ORDER, status: 'DELIVERED', hasProof: true } })
+    .on(`GET /orders/${ORDER.id}/timeline`, { status: 200, body: [] })
+  openPage(`/orders/${ORDER.id}`)
+
+  const photo = await screen.findByRole('img', { name: 'Photo or signature from the delivery' })
+  expect(photo).toHaveAttribute('src', `/api/v1/orders/${ORDER.id}/proof`)
+})
+
 test('an unknown order has a clear message', async () => {
   server
     .on(`GET /orders/${ORDER.id}`, problem(404, 'Not found'))
