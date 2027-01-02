@@ -6,7 +6,7 @@ import { Card } from '../ui/Card'
 import { ErrorBox } from '../ui/ErrorBox'
 import { Loading } from '../ui/Loading'
 import { LoginForm } from './LoginForm'
-import { leaveTo, saveLogin, startPage, useSession } from './session'
+import { leaveTo, reloadAll, saveLogin, startPage, useSession } from './session'
 
 /** Shows the page only to one role. This is only for comfort: the server checks the role of every request again. */
 export function RequireRole({ role }: { role: Account['role'] }) {
@@ -42,7 +42,7 @@ export function RequireRole({ role }: { role: Account['role'] }) {
       return
     }
     saveLogin(client, loggedIn)
-    client.invalidateQueries({ predicate: (query) => query.state.status === 'error' || query.isStale() })
+    reloadAll(client)
   }
 
   // After an ended login, the page is hidden but not removed. So nobody loses the text of a half-finished form.

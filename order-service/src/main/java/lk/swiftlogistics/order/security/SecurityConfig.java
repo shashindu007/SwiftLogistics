@@ -40,7 +40,8 @@ class SecurityConfig {
 
         return http
                 .authorizeHttpRequests(rules -> rules
-                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        // ASYNC is the end of a live connection. Its login was checked at the start and can be old now.
+                        .dispatcherTypeMatchers(DispatcherType.ERROR, DispatcherType.ASYNC).permitAll()
                         .requestMatchers("/actuator/health/**").permitAll()
                         .requestMatchers(HttpMethod.POST, PUBLIC_PATHS.toArray(String[]::new)).permitAll()
                         .requestMatchers("/api/v1/drivers/**", "/api/v1/sagas/**", "/api/v1/dead-letters/**")

@@ -12,7 +12,7 @@ import org.springframework.context.annotation.Import;
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @SpringBootTest(properties = {
-        "JWT_SECRET=only-for-tests-only-for-tests-only-for-tests",
+        "JWT_SECRET=" + IntegrationTest.JWT_SECRET,
         "OPERATOR_EMAIL=" + IntegrationTest.OPERATOR_EMAIL,
         "OPERATOR_PASSWORD=" + IntegrationTest.OPERATOR_PASSWORD
 })
@@ -20,6 +20,7 @@ import org.springframework.context.annotation.Import;
 @Import({TestContainers.class, TestUsers.class})
 public @interface IntegrationTest {
 
+    String JWT_SECRET = "only-for-tests-only-for-tests-only-for-tests";
     String OPERATOR_EMAIL = "operator@test.lk";
     String OPERATOR_PASSWORD = "operator-password";
 }

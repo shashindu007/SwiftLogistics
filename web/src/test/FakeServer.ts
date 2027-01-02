@@ -15,13 +15,50 @@ interface ReceivedRequest {
 /** An answer that never arrives, because the connection breaks. */
 export const BROKEN = 'BROKEN'
 
+/** Plays the live connection of the browser. The test decides what happens on it. */
+class FakeEventSource extends EventTarget {
+  static readonly CLOSED = 2
+  readyState = 1
+  onopen?: () => void
+  onerror?: () => void
+
+  constructor(readonly url: string) {
+    super()
+  }
+
+  close() {
+    this.readyState = FakeEventSource.CLOSED
+  }
+
+  sendMessage(name: string, data: unknown) {
+    this.dispatchEvent(new MessageEvent(name, { data: JSON.stringify(data) }))
+  }
+
+  /** After an answer like 401 or 502, the browser gives up. */
+  refuse() {
+    this.close()
+    this.onerror?.()
+  }
+}
+
 /** Plays order-service. It remembers every request, so a test can look at them. */
 export class FakeServer {
   readonly requests: ReceivedRequest[] = []
+  readonly liveConnections: FakeEventSource[] = []
   private readonly answers = new Map<string, (Answer | typeof BROKEN)[]>()
 
   constructor() {
     vi.stubGlobal('fetch', (url: string, init: RequestInit) => this.answer(url, init))
+    const { liveConnections } = this
+    vi.stubGlobal(
+      'EventSource',
+      class extends FakeEventSource {
+        constructor(url: string) {
+          super(url)
+          liveConnections.push(this)
+        }
+      },
+    )
   }
 
   /** One answer after the other. The last one stays. */

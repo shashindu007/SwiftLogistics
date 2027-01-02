@@ -17,6 +17,7 @@ tags:
     description: The steps of an order in the CMS, the WMS and the ROS. Only for operators.
   - name: Dead letters
     description: Messages between the services that could not be handled. Only for operators.
+  - name: Live updates
 
 paths:
   /auth/register:
@@ -422,6 +423,37 @@ paths:
         '404': { $ref: '#/components/responses/NoSuchMessage' }
         '409': { $ref: '#/components/responses/MessageNotOpen' }
         '503': { $ref: '#/components/responses/NotAvailable' }
+
+  /stream:
+    get:
+      tags: [Live updates]
+      operationId: openStream
+      summary: One long answer that tells the browser when something has changed (Server-Sent Events)
+      description: >
+        A message has only a name and an id. The data comes from the normal address, with its normal owner check.
+        A client gets messages about the own orders, and an operator about every order.
+        A message can be lost. So the browser loads everything again after each new connection.
+        The stream ends together with the login.
+      responses:
+        '200':
+          description: >
+            The event "order-changed" means: the order with this id has a new status or a new step.
+            The event "alive" comes at the start and then at least every 15 seconds. Without it, the connection is broken.
+          content:
+            text/event-stream:
+              schema: { type: string }
+              example: |
+                event:alive
+                data: {}
+
+                event:order-changed
+                data: {"id":"01a2d546-1321-7959-ab25-7caa1d95d9ef"}
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '429':
+          description: This user already has 5 open connections
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
 
 components:
   securitySchemes:

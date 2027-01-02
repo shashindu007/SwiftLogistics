@@ -1,9 +1,11 @@
 package lk.swiftlogistics.order.steps;
 
 import java.util.UUID;
+import lk.swiftlogistics.order.common.OrderChanged;
 import lk.swiftlogistics.order.outbox.Outbox;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,10 +27,12 @@ public class OrderSteps {
 
     private final OrderStepRepository steps;
     private final Outbox outbox;
+    private final ApplicationEventPublisher changes;
 
-    OrderSteps(OrderStepRepository steps, Outbox outbox) {
+    OrderSteps(OrderStepRepository steps, Outbox outbox, ApplicationEventPublisher changes) {
         this.steps = steps;
         this.outbox = outbox;
+        this.changes = changes;
     }
 
     /** Saves the newest state of a step. An older change than the saved one is ignored. */
@@ -63,6 +67,7 @@ public class OrderSteps {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "This order needs no restart"));
         if (steps.saveRestart(orderId, sequence, operatorId)) {
             outbox.add(RETRY_REQUESTED, orderId, sequence, new RetryRequested(orderNumber));
+            changes.publishEvent(new OrderChanged(orderId));
             log.info("Operator {} starts {} again", operatorId, orderNumber);
         }
     }

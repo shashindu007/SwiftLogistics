@@ -1,8 +1,10 @@
 package lk.swiftlogistics.order.orders;
 
+import lk.swiftlogistics.order.common.OrderChanged;
 import lk.swiftlogistics.order.steps.OrderSteps;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,10 +16,12 @@ class OrderProgress {
 
     private final OrderRepository orders;
     private final OrderSteps steps;
+    private final ApplicationEventPublisher changes;
 
-    OrderProgress(OrderRepository orders, OrderSteps steps) {
+    OrderProgress(OrderRepository orders, OrderSteps steps, ApplicationEventPublisher changes) {
         this.orders = orders;
         this.steps = steps;
+        this.changes = changes;
     }
 
     /** The event, the step and the new status are saved together. An event that we already know changes nothing. */
@@ -40,5 +44,6 @@ class OrderProgress {
             orders.saveStatus(event.orderId(), next);
             log.info("Order {} is now {}", event.orderId(), next);
         }
+        changes.publishEvent(new OrderChanged(event.orderId()));
     }
 }

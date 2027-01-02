@@ -10,14 +10,10 @@ export interface Session {
 
 const SESSION = ['session']
 
-/** Keeps the data of all pages in memory. A 401 on any request means that the login has ended. */
+/** Keeps the data of all pages in memory. */
 export function createQueryClient(): QueryClient {
-  const onError = (error: Error) => {
-    if (error instanceof ApiError && error.status === 401) {
-      client.setQueryData<Session>(SESSION, (old) => (old?.account ? { ...old, ended: true } : old))
-    }
-  }
-  const client = new QueryClient({
+  const onError = (error: Error) => noticeEndedLogin(client, error)
+  const client: QueryClient = new QueryClient({
     queryCache: new QueryCache({ onError }),
     mutationCache: new MutationCache({ onError }),
     defaultOptions: {
@@ -30,9 +26,23 @@ export function createQueryClient(): QueryClient {
   return client
 }
 
+/** A 401 on any request means that the login has ended. */
+function noticeEndedLogin(client: QueryClient, error: unknown) {
+  if (error instanceof ApiError && error.status === 401) {
+    client.setQueryData<Session>(SESSION, (old) => (old?.account ? { ...old, ended: true } : old))
+  }
+}
+
 /** Asked only once. After that, only a login, a logout or a 401 changes the session. */
 export function useSession() {
-  return useQuery({ queryKey: SESSION, queryFn: loadSession, staleTime: Infinity, gcTime: Infinity })
+  return useQuery({
+    queryKey: SESSION,
+    queryFn: loadSession,
+    staleTime: Infinity,
+    gcTime: Infinity,
+    // The server was down when the page was opened. So the page comes back by itself.
+    refetchInterval: (query) => (query.state.status === 'error' ? 5_000 : false),
+  })
 }
 
 async function loadSession(): Promise<Session> {
@@ -44,6 +54,16 @@ async function loadSession(): Promise<Session> {
     }
     throw error
   }
+}
+
+/** Only finds out if the login has ended. Another error changes nothing. */
+export function checkLogin(client: QueryClient) {
+  request('GET', '/auth/me').catch((error) => noticeEndedLogin(client, error))
+}
+
+/** Loads everything on the screen again. Not the session, because a 401 there would forget who was logged in. */
+export function reloadAll(client: QueryClient) {
+  client.invalidateQueries({ predicate: (query) => query.queryKey[0] !== SESSION[0] })
 }
 
 export function saveLogin(client: QueryClient, account: Account) {

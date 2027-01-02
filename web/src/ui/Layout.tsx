@@ -1,6 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { NavLink, Outlet } from 'react-router'
 import { request } from '../api/client'
+import { useLiveUpdates } from '../live/useLiveUpdates'
 import { leaveTo, useSession } from '../session/session'
 
 export interface MenuItem {
@@ -10,7 +11,8 @@ export interface MenuItem {
 
 /** The frame of every page after the login. */
 export function Layout({ menu }: { menu: MenuItem[] }) {
-  const account = useSession().data?.account
+  const session = useSession().data
+  useLiveUpdates(session !== undefined && !session.ended)
   const loggingOut = useMutation({
     mutationFn: () => request('POST', '/auth/logout'),
     onSuccess: () => leaveTo('/login'),
@@ -36,7 +38,7 @@ export function Layout({ menu }: { menu: MenuItem[] }) {
             ))}
           </nav>
           <div className="ml-auto flex items-center gap-4 text-sm">
-            <span className="max-w-48 truncate">{account?.name}</span>
+            <span className="max-w-48 truncate">{session?.account?.name}</span>
             <button type="button" className="py-2 underline" onClick={() => loggingOut.mutate()}>
               Log out
             </button>

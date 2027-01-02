@@ -3,7 +3,8 @@ import { request } from '../api/client'
 import type { NewOrder, Order, OrderPage, Timeline } from '../api/types'
 
 const PAGE_SIZE = 20
-const ASK_AGAIN = 5_000
+/** Live updates show a change at once. This slow question is only for the case that a live message is lost. */
+const ASK_AGAIN = 60_000
 
 /** The first page has the number 0. */
 export function useOrders(page: number) {

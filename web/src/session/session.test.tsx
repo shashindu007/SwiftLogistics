@@ -67,6 +67,20 @@ test('a client cannot open the page of an operator', async () => {
   expect(await screen.findByRole('heading', { name: 'Your orders' })).toBeVisible()
 })
 
+test('a page that was opened while the server is down comes back by itself', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  server.on('GET /auth/me', BROKEN).on('GET /orders?page=0&size=20', ONE_ORDER)
+  openPage('/orders')
+  await vi.advanceTimersByTimeAsync(4_000)
+  expect(screen.getByRole('alert')).toHaveTextContent('The server cannot be reached.')
+
+  server.on('GET /auth/me', { status: 200, body: CLIENT })
+  await vi.advanceTimersByTimeAsync(6_000)
+
+  expect(await screen.findByText('ORD-1001')).toBeVisible()
+  vi.useRealTimers()
+})
+
 test('when the login ends, a half-finished order is not lost', async () => {
   server
     .on('GET /auth/me', { status: 200, body: CLIENT })
