@@ -13,6 +13,7 @@ import java.util.UUID;
 import lk.swiftlogistics.order.IntegrationTest;
 import lk.swiftlogistics.order.TestUsers;
 import lk.swiftlogistics.order.common.OrderChanged;
+import lk.swiftlogistics.order.common.RouteChanged;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.core.MessageBuilder;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -99,6 +100,22 @@ class LiveUpdatesTest {
         waitForMessage(ofOperator, "event:dead-letters-changed\ndata: {}\n\n");
         waitForMessage(ofClient, submit(client));
         assertThat(textOf(ofClient)).doesNotContain("dead-letters-changed");
+    }
+
+    @Test
+    void onlyTheDriverOfTheRouteAndTheOperatorHearOfANewRoute() {
+        Cookie driver = users.newDriver();
+        MvcTestResult ofDriver = openStream(driver);
+        MvcTestResult ofOtherDriver = openStream(users.newDriver());
+        MvcTestResult ofOperator = openStream(users.operator());
+        String driverId = JsonPath.read(new String(mvc.get().uri("/api/v1/auth/me").cookie(driver).exchange()
+                .getResponse().getContentAsByteArray(), StandardCharsets.UTF_8), "$.id");
+
+        changes.publishEvent(new RouteChanged(UUID.fromString(driverId)));
+
+        waitForMessage(ofDriver, "event:route-changed\ndata: {}\n\n");
+        waitForMessage(ofOperator, "event:route-changed");
+        assertThat(textOf(ofOtherDriver)).doesNotContain("route-changed");
     }
 
     @Test

@@ -1,6 +1,6 @@
 import { MutationCache, QueryCache, QueryClient, useQuery } from '@tanstack/react-query'
 import { ApiError, request } from '../api/client'
-import type { Account } from '../api/types'
+import type { Account, NewAccount } from '../api/types'
 
 /** Who uses this page. Ended means: the login was valid, but its hour is over. */
 export interface Session {
@@ -30,6 +30,16 @@ export function createQueryClient(): QueryClient {
 function noticeEndedLogin(client: QueryClient, error: unknown) {
   if (error instanceof ApiError && error.status === 401) {
     client.setQueryData<Session>(SESSION, (old) => (old?.account ? { ...old, ended: true } : old))
+  }
+}
+
+/** Reads a form with {@link AccountFields}. */
+export function readAccount(form: HTMLFormElement): NewAccount {
+  const values = new FormData(form)
+  return {
+    name: String(values.get('name')),
+    email: String(values.get('email')),
+    password: String(values.get('password')),
   }
 }
 

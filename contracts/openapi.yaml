@@ -527,15 +527,95 @@ paths:
           schema: { type: string, format: date }
       responses:
         '200':
-          description: One route for each driver. It has no stops while its plan is REQUESTED.
+          description: The day, and one route for each driver
           content:
             application/json:
               schema:
-                type: array
-                items: { $ref: '#/components/schemas/Route' }
+                type: object
+                required: [day, start, routes]
+                properties:
+                  day: { type: string, format: date }
+                  start:
+                    type: object
+                    description: The warehouse. Every route starts here.
+                    required: [latitude, longitude]
+                    properties:
+                      latitude: { type: number }
+                      longitude: { type: number }
+                  routes:
+                    type: array
+                    items: { $ref: '#/components/schemas/Route' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/NotLoggedIn' }
         '403': { $ref: '#/components/responses/WrongRole' }
+        '503': { $ref: '#/components/responses/NotAvailable' }
+
+  /routes/{id}/stops:
+    post:
+      tags: [Routes]
+      operationId: addUrgentOrder
+      summary: Put a waiting order on a route that is already planned (operator only)
+      description: >
+        The ROS plans this route again in the background, with its open stops and the new order.
+        Finished stops never move. The result is in the plan: when it is FAILED, the route stays as it was.
+      parameters:
+        - $ref: '#/components/parameters/RouteId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [orderId]
+              properties:
+                orderId: { type: string, format: uuid }
+      responses:
+        '202':
+          description: The plan is saved and will not be lost
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoutePlan' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '403': { $ref: '#/components/responses/WrongRole' }
+        '404': { $ref: '#/components/responses/NoSuchRoute' }
+        '409':
+          description: >
+            The order does not wait for a route, or the route cannot change: the ROS is planning it right now,
+            all its stops are finished, or its day is over
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503': { $ref: '#/components/responses/NotAvailable' }
+
+  /routes/{id}/driver:
+    put:
+      tags: [Routes]
+      operationId: changeDriver
+      summary: Give a route to another driver (operator only)
+      parameters:
+        - $ref: '#/components/parameters/RouteId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [driverId]
+              properties:
+                driverId: { type: string, format: uuid }
+      responses:
+        '204': { description: The route belongs to this driver now }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '403': { $ref: '#/components/responses/WrongRole' }
+        '404': { $ref: '#/components/responses/NoSuchRoute' }
+        '409':
+          description: >
+            One of the stops is already finished, the day is over, or the new driver already has a route on this day
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
         '503': { $ref: '#/components/responses/NotAvailable' }
 
   /routes/waiting-orders:
@@ -583,7 +663,7 @@ paths:
       summary: One long answer that tells the browser when something has changed (Server-Sent Events)
       description: >
         A message has only a name and an id. The data comes from the normal address, with its normal owner check.
-        A client gets messages about the own orders, and an operator about every order.
+        A client gets messages about the own orders, a driver about the own routes, and an operator about everything.
         A message can be lost. So the browser loads everything again after each new connection.
         The stream ends together with the login.
       responses:
@@ -591,6 +671,7 @@ paths:
           description: >
             The event "order-changed" means: the order with this id has a new status or a new step.
             The event "dead-letters-changed" has no id and goes only to operators.
+            The event "route-changed" has no id. It goes to the driver of the route and to operators.
             The event "alive" comes at the start and then at least every 15 seconds. Without it, the connection is broken.
           content:
             text/event-stream:
@@ -642,6 +723,29 @@ paths:
         '404': { $ref: '#/components/responses/NoDemo' }
         '503': { $ref: '#/components/responses/NoSimulator' }
 
+  /demo/routes/{id}/load:
+    post:
+      tags: [Demo]
+      operationId: loadRoute
+      summary: Play the worker who puts all packages of a route on the vehicle (operator only)
+      parameters:
+        - $ref: '#/components/parameters/RouteId'
+      responses:
+        '200':
+          description: The warehouse tells the platform about each package a moment later
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [loaded]
+                properties:
+                  loaded: { type: integer, description: Number of packages that are on the vehicle now }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '403': { $ref: '#/components/responses/WrongRole' }
+        '404': { $ref: '#/components/responses/NoDemo' }
+        '503': { $ref: '#/components/responses/NoSimulator' }
+
 components:
   securitySchemes:
     session:
@@ -652,6 +756,11 @@ components:
   parameters:
     OrderId:
       name: orderId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    RouteId:
+      name: id
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -679,6 +788,11 @@ components:
           schema: { $ref: '#/components/schemas/Problem' }
     NoSuchOrder:
       description: There is no such order
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NoSuchRoute:
+      description: There is no such route
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -815,21 +929,27 @@ components:
           type: string
           enum: [REQUESTED, PLANNED, FAILED]
           description: >
-            REQUESTED: the ROS has not answered yet. FAILED: the ROS refuses the plan, and the orders wait again.
+            REQUESTED: the ROS has not answered yet. FAILED: nothing was planned, and the orders wait again.
         problem: { type: string, description: Only when the plan is FAILED }
         notPlanned: { type: integer, description: Number of orders that fit in no vehicle. They wait again. }
         requestedAt: { type: string, format: date-time }
     Route:
       type: object
-      required: [id, planId, planStatus, driverId, driverName, maxWeightGrams, distanceMeters, stops]
+      required: [id, driverId, driverName, maxWeightGrams, distanceMeters, stops]
       properties:
         id: { type: string, format: uuid }
-        planId: { type: string, format: uuid }
-        planStatus: { type: string, enum: [REQUESTED, PLANNED, FAILED] }
+        planningSince:
+          type: string
+          format: date-time
+          description: Only while the ROS plans this route. A new route has no stops until then.
         driverId: { type: string, format: uuid }
         driverName: { type: string }
         maxWeightGrams: { type: integer, format: int64 }
-        distanceMeters: { type: integer, format: int64, description: 'On straight lines, not on roads' }
+        distanceMeters:
+          type: integer
+          format: int64
+          description: >
+            On straight lines, not on roads. After an urgent order, it is only the part that was not finished.
         stops:
           type: array
           description: In the order of the delivery
@@ -846,6 +966,7 @@ components:
         weightGrams: { type: integer }
         priority: { type: string, enum: [NORMAL, HIGH] }
         status: { $ref: '#/components/schemas/OrderStatus' }
+        finishedAt: { type: string, format: date-time, description: Empty until the driver was there }
     WaitingOrder:
       type: object
       required: [orderId, orderNumber, address, latitude, longitude, weightGrams, priority, createdAt]

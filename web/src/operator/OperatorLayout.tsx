@@ -4,6 +4,7 @@ import { useIsDemo } from './operatorApi'
 const MENU: MenuItem[] = [
   { to: '/operator', label: 'Overview' },
   { to: '/operator/orders', label: 'Orders' },
+  { to: '/operator/routes', label: 'Routes' },
   { to: '/operator/dead-letters', label: 'Dead letters' },
 ]
 

@@ -8,6 +8,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import lk.swiftlogistics.order.common.DeadLettersChanged;
 import lk.swiftlogistics.order.common.OrderChanged;
+import lk.swiftlogistics.order.common.RouteChanged;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -62,6 +63,11 @@ class LiveSender {
     @TransactionalEventListener(fallbackExecution = true)
     void deadLettersChanged(DeadLettersChanged change) {
         ownThread.execute(() -> send(() -> LiveMessage.DEAD_LETTERS_CHANGED));
+    }
+
+    @TransactionalEventListener(fallbackExecution = true)
+    void routeChanged(RouteChanged change) {
+        ownThread.execute(() -> send(() -> new LiveMessage(LiveMessage.ROUTE_CHANGED, null, change.driverId())));
     }
 
     /** A Supplier, because the question for the owner can fail too. */

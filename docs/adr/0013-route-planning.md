@@ -17,6 +17,12 @@ Planning works like an order: save first, then talk to the other system in the b
 - **`integration-service` saves nothing about a plan.** Planning only calculates and changes nothing in the ROS. After a crash, RabbitMQ still has the event, and the plan is made again.
 - **An order that the ROS does not know does not stop the others.** The ROS refuses the whole request, but it names all unknown stops. We ask again without them. These orders get a mark for the operator and are not planned again.
 
+An urgent order can still join a route that is already planned, in the same way:
+
+- **Only this one route is planned again**, with its open stops and the new order. It starts at the last finished stop, or at the warehouse. Finished stops never move, also when the driver finishes one while the ROS is planning.
+- **All or nothing.** When the vehicle cannot take the order, or the ROS refuses, the route stays as it was. So no driver loses an order because of an urgent one.
+- **A route has one open plan at most.** A second urgent order at the same moment gets `409`, and the operator tries again a moment later.
+
 ## Other options
 
 - **Wait for the ROS in the request of the operator:** less code, but the page hangs when the ROS is slow, and the plan is lost when it is down.
@@ -29,4 +35,6 @@ Planning works like an order: save first, then talk to the other system in the b
 - One plan has at most 1,000 orders and 100 drivers, the limits of the ROS. Urgent orders come first, then the oldest. The other orders wait for the next plan.
 - While one plan waits for the ROS, the next plans wait too. They need the same system.
 - The ROS measures on straight lines, and its method is good but not perfect. The best route needs far too much time with many stops.
+- After an urgent order, the distance of a route is only the part that is still open.
+- The way back to the warehouse is not planned.
 - The events of a plan have no order id, because a plan belongs to many orders.

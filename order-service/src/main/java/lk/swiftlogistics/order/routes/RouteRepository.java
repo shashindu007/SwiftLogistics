@@ -1,5 +1,6 @@
 package lk.swiftlogistics.order.routes;
 
+import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +23,14 @@ class RouteRepository {
             """;
     /** The id decides when two orders have the same time. */
     private static final String URGENT_THEN_OLDEST = " ORDER BY priority = 'HIGH' DESC, created_at, id ";
+    /** There is at most one: a route with an open plan cannot get a second one. */
+    private static final String OPEN_PLAN_OF_ROUTE = """
+            route_plan.status = 'REQUESTED' AND (route_plan.id = route.plan_id OR route_plan.route_id = route.id)
+            """;
+
+    /** The route is null when the plan is for a whole day. */
+    record OpenPlan(UUID id, UUID routeId) {
+    }
 
     private final JdbcClient jdbc;
 
@@ -38,11 +47,16 @@ class RouteRepository {
                 .single();
     }
 
-    void insertPlan(UUID id, LocalDate day, UUID operatorId) {
-        jdbc.sql("INSERT INTO route_plan (id, day, requested_by) VALUES (:id, :day, :operatorId)")
+    /** The route is null when the plan is for a whole day, and not for one more order on an existing route. */
+    void insertPlan(UUID id, LocalDate day, UUID operatorId, UUID routeId) {
+        jdbc.sql("""
+                        INSERT INTO route_plan (id, day, requested_by, route_id)
+                        VALUES (:id, :day, :operatorId, :routeId)
+                        """)
                 .param("id", id)
                 .param("day", day)
                 .param("operatorId", operatorId)
+                .param("routeId", routeId)
                 .update();
     }
 
@@ -79,6 +93,17 @@ class RouteRepository {
                 .list();
     }
 
+    /** The same for one order. Returns nothing when this order does not wait. */
+    Optional<String> reserveWaitingOrder(UUID planId, UUID orderId) {
+        return jdbc.sql("UPDATE client_order SET route_plan_id = :planId WHERE id = :orderId AND " + IS_WAITING
+                        + " RETURNING ros_reference")
+                .param("withProblem", false)
+                .param("planId", planId)
+                .param("orderId", orderId)
+                .query(String.class)
+                .optional();
+    }
+
     Optional<RoutePlan> findPlan(UUID id) {
         return jdbc.sql("SELECT id, day, status, problem, not_planned, requested_at FROM route_plan WHERE id = :id")
                 .param("id", id)
@@ -86,28 +111,75 @@ class RouteRepository {
                 .optional();
     }
 
-    // ---- the answer of the ROS
+    // ---- one existing route
 
-    /** Returns false when the plan is not open any more. */
-    boolean finishPlan(UUID id, int notPlanned) {
-        return jdbc.sql("""
-                        UPDATE route_plan SET status = 'PLANNED', not_planned = :notPlanned
-                        WHERE id = :id AND status = 'REQUESTED'
-                        """)
+    /** Until the end of the transaction, nobody else can change this route. */
+    Optional<LockedRoute> lockRoute(UUID id) {
+        return jdbc.sql("SELECT id, day, driver_id, max_weight_grams FROM route WHERE id = :id FOR UPDATE")
                 .param("id", id)
-                .param("notPlanned", notPlanned)
-                .update() == 1;
+                .query(LockedRoute.class)
+                .optional();
     }
 
-    /** Returns false when the plan is not open any more. */
-    boolean failPlan(UUID id, String problem) {
+    /** By the first plan of the day, or for one more order. */
+    boolean isBeingPlanned(UUID routeId) {
+        return jdbc.sql("SELECT EXISTS (SELECT 1 FROM route JOIN route_plan ON " + OPEN_PLAN_OF_ROUTE
+                        + " WHERE route.id = :routeId)")
+                .param("routeId", routeId)
+                .query(Boolean.class)
+                .single();
+    }
+
+    List<String> listOpenStops(UUID routeId) {
         return jdbc.sql("""
-                        UPDATE route_plan SET status = 'FAILED', problem = :problem
-                        WHERE id = :id AND status = 'REQUESTED'
+                        SELECT ros_reference FROM route_stop
+                        JOIN client_order ON client_order.id = route_stop.order_id
+                        WHERE route_id = :routeId AND finished_at IS NULL
+                        ORDER BY position
                         """)
+                .param("routeId", routeId)
+                .query(String.class)
+                .list();
+    }
+
+    /** Where the driver is now. Returns nothing before the first stop. */
+    Optional<Position> findLastFinishedPosition(UUID routeId) {
+        return jdbc.sql("""
+                        SELECT latitude, longitude FROM route_stop
+                        JOIN client_order ON client_order.id = route_stop.order_id
+                        WHERE route_id = :routeId AND finished_at IS NOT NULL
+                        ORDER BY finished_at DESC, position DESC
+                        LIMIT 1
+                        """)
+                .param("routeId", routeId)
+                .query(Position.class)
+                .optional();
+    }
+
+    void saveDriver(UUID routeId, UUID driverId) {
+        jdbc.sql("UPDATE route SET driver_id = :driverId WHERE id = :routeId")
+                .param("routeId", routeId)
+                .param("driverId", driverId)
+                .update();
+    }
+
+    // ---- the answer of the ROS
+
+    /** Returns nothing when the plan is not open any more. */
+    Optional<OpenPlan> lockOpenPlan(UUID id) {
+        return jdbc.sql("SELECT id, route_id FROM route_plan WHERE id = :id AND status = 'REQUESTED' FOR UPDATE")
                 .param("id", id)
+                .query(OpenPlan.class)
+                .optional();
+    }
+
+    void closePlan(UUID id, RoutePlan.Status status, int notPlanned, String problem) {
+        jdbc.sql("UPDATE route_plan SET status = :status, not_planned = :notPlanned, problem = :problem WHERE id = :id")
+                .param("id", id)
+                .param("status", status.name())
+                .param("notPlanned", notPlanned)
                 .param("problem", problem)
-                .update() == 1;
+                .update();
     }
 
     /** The place in the list is the position on the route. Only orders of this plan are taken. */
@@ -118,6 +190,29 @@ class RouteRepository {
                         FROM unnest(:stopIds::text[]) WITH ORDINALITY AS stop (id, position)
                         JOIN client_order ON client_order.ros_reference = stop.id
                         WHERE client_order.route_plan_id = :planId
+                        """)
+                .param("planId", planId)
+                .param("routeId", routeId)
+                .param("stopIds", stopIds.toArray(String[]::new))
+                .update();
+    }
+
+    /**
+     * The new order of the open stops, with the new stop. They all come after the last finished stop.
+     * The driver can finish a stop while the ROS is planning. Then it is still in the list, and we leave it out.
+     */
+    void replaceOpenStops(UUID planId, UUID routeId, List<String> stopIds) {
+        jdbc.sql("""
+                        INSERT INTO route_stop (order_id, route_id, position)
+                        SELECT client_order.id, :routeId, finished.last + stop.position
+                        FROM unnest(:stopIds::text[]) WITH ORDINALITY AS stop (id, position)
+                        JOIN client_order ON client_order.ros_reference = stop.id
+                        LEFT JOIN route_stop AS old ON old.order_id = client_order.id
+                        CROSS JOIN (SELECT coalesce(max(position), 0) AS last FROM route_stop
+                                    WHERE route_id = :routeId AND finished_at IS NOT NULL) AS finished
+                        WHERE (old.order_id IS NULL AND client_order.route_plan_id = :planId)
+                           OR (old.route_id = :routeId AND old.finished_at IS NULL)
+                        ON CONFLICT (order_id) DO UPDATE SET position = excluded.position
                         """)
                 .param("planId", planId)
                 .param("routeId", routeId)
@@ -165,23 +260,31 @@ class RouteRepository {
                 .update();
     }
 
+    List<UUID> listDrivers(UUID planId) {
+        return jdbc.sql("SELECT driver_id FROM route WHERE plan_id = :planId")
+                .param("planId", planId)
+                .query(UUID.class)
+                .list();
+    }
+
     // ---- what the operator sees
 
     List<Route> listRoutes(LocalDate day) {
         Map<UUID, List<Route.Stop>> stops = listStops(day).stream().collect(Collectors.groupingBy(Route.Stop::routeId));
         return jdbc.sql("""
-                        SELECT route.id, plan_id, status, driver_id, name, max_weight_grams, distance_meters
+                        SELECT route.id, requested_at, driver_id, name, max_weight_grams, distance_meters
                         FROM route
-                        JOIN route_plan ON route_plan.id = route.plan_id
                         JOIN app_user ON app_user.id = route.driver_id
-                        WHERE route.day = :day
+                        LEFT JOIN route_plan ON
+                        """ + OPEN_PLAN_OF_ROUTE + """
+                         WHERE route.day = :day
                         ORDER BY name, route.id
                         """)
                 .param("day", day)
                 .query((row, number) -> {
                     UUID id = row.getObject("id", UUID.class);
-                    return new Route(id, row.getObject("plan_id", UUID.class),
-                            RoutePlan.Status.valueOf(row.getString("status")),
+                    Timestamp planningSince = row.getTimestamp("requested_at");
+                    return new Route(id, planningSince == null ? null : planningSince.toInstant(),
                             row.getObject("driver_id", UUID.class), row.getString("name"),
                             row.getLong("max_weight_grams"), row.getLong("distance_meters"),
                             stops.getOrDefault(id, List.of()));
@@ -192,7 +295,7 @@ class RouteRepository {
     private List<Route.Stop> listStops(LocalDate day) {
         return jdbc.sql("""
                         SELECT route_id, order_id, order_number, address, latitude, longitude, weight_grams,
-                               priority, status
+                               priority, status, finished_at
                         FROM route_stop
                         JOIN route ON route.id = route_stop.route_id
                         JOIN client_order ON client_order.id = route_stop.order_id

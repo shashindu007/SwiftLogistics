@@ -4,74 +4,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.jayway.jsonpath.JsonPath;
-import com.networknt.schema.InputFormat;
-import com.networknt.schema.Schema;
-import com.networknt.schema.SchemaRegistry;
-import com.networknt.schema.SpecificationVersion;
 import jakarta.servlet.http.Cookie;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.time.Duration;
-import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.stream.Collectors;
 import lk.swiftlogistics.order.IntegrationTest;
-import lk.swiftlogistics.order.TestUsers;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.amqp.core.AmqpAdmin;
-import org.springframework.amqp.core.Message;
-import org.springframework.amqp.core.MessageBuilder;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
-/** The test plays integration-service: it reads the request and sends the answer of the ROS. */
 @IntegrationTest
-class RoutePlansTest {
-
-    private static final Duration LIMIT = Duration.ofSeconds(30);
-    private static final String ROUTES = "/api/v1/routes";
-    private static final String PLAN_QUEUE = "test.route-plan-requested";
-    private static final LocalDate TOMORROW = Routes.today().plusDays(1);
-
-    @Autowired
-    MockMvcTester mvc;
-    @Autowired
-    TestUsers users;
-    @Autowired
-    JdbcClient jdbc;
-    @Autowired
-    RabbitTemplate rabbit;
-    @Autowired
-    AmqpAdmin rabbitAdmin;
-
-    private Cookie operator;
-    private Cookie client;
-    private String driver;
-
-    /** The other tests also leave packed orders, and a plan would take them. */
-    @BeforeEach
-    void startWithoutWaitingOrders() {
-        jdbc.sql("UPDATE client_order SET status = 'OUT_FOR_DELIVERY' WHERE status = 'READY'").update();
-        rabbitAdmin.purgeQueue(PLAN_QUEUE, false);
-        operator = users.operator();
-        client = users.newClient();
-        driver = idOf(users.newDriver());
-    }
+class RoutePlansTest extends RouteTestBase {
 
     // ---- who can use it
 
@@ -109,7 +57,7 @@ class RoutePlansTest {
 
         String planId = planned(plan(operator, TOMORROW, driver, driverWithoutWork));
 
-        String request = nextRequest();
+        String request = requestOf(planId);
         assertThat(problemsWithTheContract(request)).isEmpty();
         assertThat(JsonPath.<String>read(request, "$.data.planId")).isEqualTo(planId);
         assertThat(JsonPath.<List<String>>read(request, "$.data.stopIds"))
@@ -186,23 +134,24 @@ class RoutePlansTest {
         }
 
         CountDownLatch start = new CountDownLatch(1);
-        List<Future<Integer>> answers = new ArrayList<>();
+        List<Future<MvcTestResult>> answers = new ArrayList<>();
         try (ExecutorService threads = Executors.newFixedThreadPool(5)) {
             for (String each : drivers) {
                 answers.add(threads.submit(() -> {
                     start.await();
-                    return plan(operator, TOMORROW, each).getResponse().getStatus();
+                    return plan(operator, TOMORROW, each);
                 }));
             }
             start.countDown();
         }
 
         List<String> planned = new ArrayList<>();
-        for (Future<Integer> each : answers) {
+        for (Future<MvcTestResult> each : answers) {
+            MvcTestResult answer = each.get();
             // 409: the other plans have taken all orders.
-            assertThat(each.get()).isIn(202, 409);
-            if (each.get() == 202) {
-                planned.addAll(JsonPath.<List<String>>read(nextRequest(), "$.data.stopIds"));
+            assertThat(answer.getResponse().getStatus()).isIn(202, 409);
+            if (answer.getResponse().getStatus() == 202) {
+                planned.addAll(JsonPath.<List<String>>read(requestOf(planned(answer)), "$.data.stopIds"));
             }
         }
         assertThat(planned).containsExactlyInAnyOrderElementsOf(stops);
@@ -257,142 +206,5 @@ class RoutePlansTest {
         await().atMost(LIMIT).untilAsserted(() -> assertThat(jdbc.sql("SELECT queue FROM dead_letter")
                 .query(String.class).list())
                 .containsExactlyInAnyOrder("orders.route-events", "integration.route-plan-requested"));
-    }
-
-    // ---- helpers: orders
-
-    private String newOrder(String priority) {
-        MvcTestResult answer = mvc.post().uri("/api/v1/orders").cookie(client)
-                .header("Idempotency-Key", UUID.randomUUID().toString())
-                .contentType(MediaType.APPLICATION_JSON).content("""
-                        {"product": "Tea set", "quantity": 2, "weightGrams": 1200,
-                         "recipientName": "Nimal Perera", "address": "12 Galle Road, Colombo 03",
-                         "latitude": 6.9101, "longitude": 79.8508, "priority": "%s"}
-                        """.formatted(priority)).exchange();
-        return JsonPath.read(bodyOf(answer), "$.id");
-    }
-
-    /** An order with a packed package. The ROS knows it. */
-    private String readyOrder(String priority) {
-        String id = newOrder(priority);
-        jdbc.sql("UPDATE client_order SET status = 'READY', ros_reference = :stop WHERE id = :id::uuid")
-                .param("id", id).param("stop", stopOf(id)).update();
-        return id;
-    }
-
-    private String stopOf(String orderId) {
-        return "STOP-" + orderId;
-    }
-
-    private List<String> waitingOrders(boolean withProblem) {
-        return JsonPath.read(get(ROUTES + "/waiting-orders?size=50&problem=" + withProblem), "$.items[*].orderId");
-    }
-
-    // ---- helpers: routes
-
-    private MvcTestResult plan(Cookie user, LocalDate day, String... drivers) {
-        String vehicles = Arrays.stream(drivers)
-                .map(each -> "{\"driverId\": \"" + each + "\", \"maxWeightGrams\": 500000}")
-                .collect(Collectors.joining(", "));
-        return mvc.post().uri(ROUTES + "/plan").cookie(user).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"day\": \"" + day + "\", \"vehicles\": [" + vehicles + "]}").exchange();
-    }
-
-    private String planned(MvcTestResult answer) {
-        assertThat(answer).hasStatus(HttpStatus.ACCEPTED);
-        return JsonPath.read(bodyOf(answer), "$.id");
-    }
-
-    private String statusOf(String planId) {
-        return JsonPath.read(get(ROUTES + "/plans/" + planId), "$.status");
-    }
-
-    private void waitForStatus(String planId, String status) {
-        await().atMost(LIMIT).until(() -> statusOf(planId).equals(status));
-    }
-
-    private List<String> routesOf(String driverId) {
-        return JsonPath.read(get(ROUTES + "?day=" + TOMORROW), "$[?(@.driverId == '" + driverId + "')].id");
-    }
-
-    private String routeOf(String driverId) {
-        return routesOf(driverId).getFirst();
-    }
-
-    private List<String> ordersOn(String driverId) {
-        return JsonPath.read(get(ROUTES + "?day=" + TOMORROW),
-                "$[?(@.driverId == '" + driverId + "')].stops[*].orderId");
-    }
-
-    // ---- helpers: events
-
-    private String nextRequest() {
-        Message message = rabbit.receive(PLAN_QUEUE, LIMIT.toMillis());
-        return new String(message.getBody(), StandardCharsets.UTF_8);
-    }
-
-    private String plannedEvent(String planId, String route, List<String> stops, List<String> notPlanned,
-                                List<String> unknown) throws IOException {
-        return event("route.planned", """
-                {"planId": "%s", "routes": [{"vehicleId": "%s", "stopIds": %s, "distanceMeters": 12000}],
-                 "notPlanned": %s, "unknownStops": %s}
-                """.formatted(planId, route, list(stops), list(notPlanned), list(unknown)));
-    }
-
-    private String failedEvent(String planId) throws IOException {
-        return event("route.plan.failed", "{\"planId\": \"" + planId + "\", \"reason\": \"Too many vehicles\"}");
-    }
-
-    /** Also checks the contract, so the test never sends something that integration-service would not send. */
-    private String event(String type, String data) throws IOException {
-        String event = """
-                {"eventId": "%s", "type": "%s", "version": 1, "occurredAt": "2027-01-04T08:00:00Z", "data": %s}
-                """.formatted(UUID.randomUUID(), type, data);
-        assertThat(problemsWithTheContract(event)).isEmpty();
-        return event;
-    }
-
-    private String list(List<String> values) {
-        return values.stream().map(each -> "\"" + each + "\"").collect(Collectors.joining(", ", "[", "]"));
-    }
-
-    private void answer(String event) {
-        String type = JsonPath.read(event, "$.type");
-        rabbit.send("swift.events", type, message(event));
-    }
-
-    private Message message(String content) {
-        return MessageBuilder.withBody(content.getBytes(StandardCharsets.UTF_8)).build();
-    }
-
-    /** The events are read one after the other. So when an answer for a new plan is saved, the others are finished. */
-    private void waitUntilAllAnswersAreRead() throws IOException {
-        readyOrder("NORMAL");
-        String planId = planned(plan(operator, TOMORROW, idOf(users.newDriver())));
-        answer(failedEvent(planId));
-        waitForStatus(planId, "FAILED");
-    }
-
-    private List<com.networknt.schema.Error> problemsWithTheContract(String event) throws IOException {
-        String type = JsonPath.read(event, "$.type");
-        String contract = Files.readString(Path.of("../contracts/events/" + type + ".v1.schema.json"));
-        Schema schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema(contract);
-        return schema.validate(event, InputFormat.JSON);
-    }
-
-    // ---- helpers: requests
-
-    private String idOf(Cookie user) {
-        return JsonPath.read(bodyOf(mvc.get().uri("/api/v1/auth/me").cookie(user).exchange()), "$.id");
-    }
-
-    private String get(String address) {
-        MvcTestResult answer = mvc.get().uri(address).cookie(operator).exchange();
-        assertThat(answer).hasStatusOk();
-        return bodyOf(answer);
-    }
-
-    private String bodyOf(MvcTestResult result) {
-        return new String(result.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
     }
 }

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "route.plan.requested, version 1",
-  "description": "An operator wants routes for the orders that wait in the warehouse. Sent by order-service to the exchange swift.events with the routing key route.plan.requested. It has no order id, because a plan belongs to many orders. The same event can arrive more than once, always with the same eventId. The planning changes nothing in the ROS, so it can be done again. A reader must ignore fields that it does not know.",
+  "description": "An operator wants routes for the orders that wait in the warehouse, or wants to put one more order on a route that is already planned. Sent by order-service to the exchange swift.events with the routing key route.plan.requested. It has no order id, because a plan belongs to many orders. The same event can arrive more than once, always with the same eventId. The planning changes nothing in the ROS, so it can be done again. A reader must ignore fields that it does not know.",
   "type": "object",
   "required": ["eventId", "type", "version", "occurredAt", "data"],
   "properties": {
@@ -16,7 +16,7 @@
         "planId": { "type": "string", "format": "uuid" },
         "start": {
           "type": "object",
-          "description": "All routes start here.",
+          "description": "The warehouse. When one route is planned again, it is the last finished stop.",
           "required": ["latitude", "longitude"],
           "properties": {
             "latitude": { "type": "number", "minimum": -90, "maximum": 90 },

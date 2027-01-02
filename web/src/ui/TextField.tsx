@@ -1,4 +1,10 @@
-import { type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes, useId } from 'react'
+import {
+  type InputHTMLAttributes,
+  type ReactNode,
+  type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
+  useId,
+} from 'react'
 
 interface Texts {
   label: string
@@ -23,6 +29,18 @@ export function TextArea({ label, hint, error, ...rest }: Texts & TextareaHTMLAt
   return (
     <Frame id={id} label={label} hint={hint} error={error}>
       <textarea rows={3} {...rest} {...linkToTexts(id, hint, error)} />
+    </Frame>
+  )
+}
+
+/** A list to choose from. The children are the options. */
+export function SelectField({ label, hint, error, children, ...rest }: Texts & SelectHTMLAttributes<HTMLSelectElement>) {
+  const id = useId()
+  return (
+    <Frame id={id} label={label} hint={hint} error={error}>
+      <select {...rest} {...linkToTexts(id, hint, error)}>
+        {children}
+      </select>
     </Frame>
   )
 }

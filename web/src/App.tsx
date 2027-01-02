@@ -4,6 +4,7 @@ import { DemoPage } from './operator/DemoPage'
 import { OperatorLayout } from './operator/OperatorLayout'
 import { OperatorOrderPage } from './operator/OperatorOrderPage'
 import { OverviewPage } from './operator/OverviewPage'
+import { RoutesPage } from './operator/routes/RoutesPage'
 import { NewOrderPage } from './orders/NewOrderPage'
 import { OrderPage } from './orders/OrderPage'
 import { OrdersPage } from './orders/OrdersPage'
@@ -36,6 +37,7 @@ export function App() {
           <Route path="/operator" element={<OverviewPage />} />
           <Route path="/operator/orders" element={<OrdersPage title="All orders" path="/operator/orders" />} />
           <Route path="/operator/orders/:id" element={<OperatorOrderPage />} />
+          <Route path="/operator/routes" element={<RoutesPage />} />
           <Route path="/operator/dead-letters" element={<DeadLettersPage />} />
           <Route path="/operator/demo" element={<DemoPage />} />
         </Route>
