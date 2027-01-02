@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { ErrorBox } from '../ui/ErrorBox'
 import { Loading } from '../ui/Loading'
@@ -7,27 +8,30 @@ import { showMinutes } from '../ui/time'
 import { StatusLabel } from './StatusLabel'
 import { useOrders } from './orderApi'
 
-export function OrdersPage() {
+interface Props {
+  title: string
+  /** The address of this list. The address of an order is this one and its id. */
+  path: string
+  children?: ReactNode
+}
+
+/** The server decides which orders are in the list: a client gets only the own ones, an operator gets all. */
+export function OrdersPage({ title, path, children }: Props) {
   const page = usePageNumber()
   const orders = useOrders(page)
 
   return (
     <>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-2xl font-semibold">Your orders</h1>
-        <Link
-          to="/orders/new"
-          className="inline-flex min-h-11 items-center rounded-md bg-brand px-5 font-medium text-white hover:bg-brand-dark"
-        >
-          New order
-        </Link>
+        <h1 className="text-2xl font-semibold">{title}</h1>
+        {children}
       </div>
 
       {orders.isError && <ErrorBox>{orders.error.message} The list can be old.</ErrorBox>}
       {orders.isPending && <Loading />}
       {orders.data?.total === 0 && (
         <p className="rounded-lg border border-dashed border-line p-10 text-center text-muted">
-          You have no orders yet. Send your first one.
+          There are no orders yet.
         </p>
       )}
       {orders.data && orders.data.total > 0 && (
@@ -36,7 +40,7 @@ export function OrdersPage() {
             {orders.data.items.map((order) => (
               <li key={order.id}>
                 <Link
-                  to={`/orders/${order.id}`}
+                  to={`${path}/${order.id}`}
                   className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-paper sm:grid-cols-[7rem_1fr_1fr_9rem_8rem]"
                 >
                   <span className="font-mono text-sm font-medium">{order.orderNumber}</span>

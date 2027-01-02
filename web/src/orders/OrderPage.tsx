@@ -9,7 +9,14 @@ import { StatusLabel } from './StatusLabel'
 import { useOrder, useTimeline } from './orderApi'
 import { STATUS } from './status'
 
-export function OrderPage() {
+interface Props {
+  /** The address of the list. */
+  listPath: string
+  /** More about this order, only for operators. */
+  children?: ReactNode
+}
+
+export function OrderPage({ listPath, children }: Props) {
   const { id = '' } = useParams()
   const order = useOrder(id)
   const timeline = useTimeline(id)
@@ -26,7 +33,7 @@ export function OrderPage() {
   const { data } = order
   return (
     <>
-      <Link to="/orders" className="text-sm text-brand underline">
+      <Link to={listPath} className="text-sm text-brand underline">
         All orders
       </Link>
       <div className="mt-3 mb-6 flex flex-wrap items-center gap-4">
@@ -35,6 +42,7 @@ export function OrderPage() {
       </div>
       {order.isError && <ErrorBox>{order.error.message} This page can be old.</ErrorBox>}
       {data.rejectionReason && <ErrorBox>{data.rejectionReason}</ErrorBox>}
+      {children}
 
       <div className="mt-6 grid gap-8 md:grid-cols-2">
         <section aria-labelledby="history">

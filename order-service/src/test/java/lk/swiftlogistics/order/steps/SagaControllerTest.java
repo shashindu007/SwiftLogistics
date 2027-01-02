@@ -77,6 +77,14 @@ class SagaControllerTest {
         assertThat(mvc.get().uri(SAGAS)).hasStatus(HttpStatus.UNAUTHORIZED);
     }
 
+    /** The tests run without demo mode, as in real work. */
+    @Test
+    void withoutDemoModeEvenAnOperatorFindsNoSwitches() {
+        assertThat(mvc.get().uri("/api/v1/demo/switches").cookie(operator)).hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(mvc.put().uri("/api/v1/demo/switches/WMS/DOWN").cookie(operator)).hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(mvc.get().uri("/api/v1/demo/switches").cookie(users.newClient())).hasStatus(HttpStatus.FORBIDDEN);
+    }
+
     @Test
     void anUnknownOrderGives404() {
         assertThat(mvc.get().uri(SAGAS + "/" + UUID.randomUUID()).cookie(operator)).hasStatus(HttpStatus.NOT_FOUND);

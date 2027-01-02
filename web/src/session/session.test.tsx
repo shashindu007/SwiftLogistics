@@ -57,7 +57,7 @@ test('a new client is logged in at once', async () => {
   await user.type(screen.getByLabelText('Password'), 'a-long-password')
   await user.click(screen.getByRole('button', { name: 'Create account' }))
 
-  expect(await screen.findByText(/You have no orders yet/)).toBeVisible()
+  expect(await screen.findByText(/There are no orders yet/)).toBeVisible()
 })
 
 test('a client cannot open the page of an operator', async () => {

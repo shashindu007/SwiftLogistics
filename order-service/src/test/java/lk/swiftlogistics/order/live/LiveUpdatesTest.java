@@ -88,6 +88,20 @@ class LiveUpdatesTest {
     }
 
     @Test
+    void onlyAnOperatorHearsOfADeadLetter() {
+        Cookie client = users.newClient();
+        MvcTestResult ofClient = openStream(client);
+        MvcTestResult ofOperator = openStream(users.operator());
+
+        rabbit.send("swift.events", "order.confirmed", MessageBuilder.withBody(
+                ("broken " + UUID.randomUUID()).getBytes(StandardCharsets.UTF_8)).build());
+
+        waitForMessage(ofOperator, "event:dead-letters-changed\ndata: {}\n\n");
+        waitForMessage(ofClient, submit(client));
+        assertThat(textOf(ofClient)).doesNotContain("dead-letters-changed");
+    }
+
+    @Test
     void aChangeThatIsNotSavedGivesNoMessage() {
         Cookie client = users.newClient();
         MvcTestResult stream = openStream(client);
@@ -164,8 +178,8 @@ class LiveUpdatesTest {
         return new String(stream.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
     }
 
-    private void waitForMessage(MvcTestResult stream, String orderId) {
-        await().atMost(LIMIT).until(() -> textOf(stream).contains(orderId));
+    private void waitForMessage(MvcTestResult stream, String text) {
+        await().atMost(LIMIT).until(() -> textOf(stream).contains(text));
     }
 
     private void rabbitMqControl(String command) throws Exception {

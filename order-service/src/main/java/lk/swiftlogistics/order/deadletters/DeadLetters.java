@@ -1,9 +1,11 @@
 package lk.swiftlogistics.order.deadletters;
 
 import java.util.UUID;
+import lk.swiftlogistics.order.common.DeadLettersChanged;
 import lk.swiftlogistics.order.outbox.EventSender;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,14 +19,17 @@ class DeadLetters {
 
     private final DeadLetterRepository letters;
     private final EventSender sender;
+    private final ApplicationEventPublisher changes;
 
-    DeadLetters(DeadLetterRepository letters, EventSender sender) {
+    DeadLetters(DeadLetterRepository letters, EventSender sender, ApplicationEventPublisher changes) {
         this.letters = letters;
         this.sender = sender;
+        this.changes = changes;
     }
 
     void save(String queue, String reason, byte[] content) {
         letters.save(queue, reason, content);
+        changes.publishEvent(new DeadLettersChanged());
         log.warn("A message of the queue {} could not be handled: {}", queue, reason);
     }
 
@@ -57,8 +62,10 @@ class DeadLetters {
     }
 
     private DeadLetterRepository.Content closeOpen(UUID id, UUID operatorId, boolean sentAgain) {
-        return letters.close(id, operatorId, sentAgain).orElseThrow(() -> letters.exists(id)
+        DeadLetterRepository.Content letter = letters.close(id, operatorId, sentAgain).orElseThrow(() -> letters.exists(id)
                 ? new ResponseStatusException(HttpStatus.CONFLICT, "This message was already sent again or closed")
                 : new ResponseStatusException(HttpStatus.NOT_FOUND, "There is no such message"));
+        changes.publishEvent(new DeadLettersChanged());
+        return letter;
     }
 }

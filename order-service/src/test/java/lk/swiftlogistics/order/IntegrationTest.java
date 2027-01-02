@@ -14,7 +14,9 @@ import org.springframework.context.annotation.Import;
 @SpringBootTest(properties = {
         "JWT_SECRET=" + IntegrationTest.JWT_SECRET,
         "OPERATOR_EMAIL=" + IntegrationTest.OPERATOR_EMAIL,
-        "OPERATOR_PASSWORD=" + IntegrationTest.OPERATOR_PASSWORD
+        "OPERATOR_PASSWORD=" + IntegrationTest.OPERATOR_PASSWORD,
+        // The .env file of a developer can switch it on.
+        "DEMO_ENABLED=false"
 })
 @AutoConfigureMockMvc
 @Import({TestContainers.class, TestUsers.class})

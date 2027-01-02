@@ -5,6 +5,8 @@ import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
+import lk.swiftlogistics.order.common.DeadLettersChanged;
 import lk.swiftlogistics.order.common.OrderChanged;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -53,13 +55,19 @@ class LiveSender {
      */
     @TransactionalEventListener(fallbackExecution = true)
     void orderChanged(OrderChanged change) {
-        ownThread.execute(() -> send(change.orderId()));
+        UUID orderId = change.orderId();
+        ownThread.execute(() -> send(() -> new LiveMessage(LiveMessage.ORDER_CHANGED, orderId, ownerOf(orderId))));
     }
 
-    private void send(UUID orderId) {
+    @TransactionalEventListener(fallbackExecution = true)
+    void deadLettersChanged(DeadLettersChanged change) {
+        ownThread.execute(() -> send(() -> LiveMessage.DEAD_LETTERS_CHANGED));
+    }
+
+    /** A Supplier, because the question for the owner can fail too. */
+    private void send(Supplier<LiveMessage> message) {
         try {
-            LiveMessage message = new LiveMessage(LiveMessage.ORDER_CHANGED, orderId, ownerOf(orderId));
-            rabbit.convertAndSend(LiveQueue.EXCHANGE, "", json.writeValueAsBytes(message));
+            rabbit.convertAndSend(LiveQueue.EXCHANGE, "", json.writeValueAsBytes(message.get()));
             report(null);
         } catch (RuntimeException exception) {
             report(exception);

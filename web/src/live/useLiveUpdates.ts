@@ -1,4 +1,4 @@
-import { type QueryClient, useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, type QueryKey, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { checkLogin, reloadAll } from '../session/session'
 
@@ -15,7 +15,7 @@ export function useLiveUpdates(active: boolean) {
     if (!active) {
       return
     }
-    const changedOrders = new ChangedOrders(client)
+    const loader = new Loader(client)
     let connection: EventSource | undefined
     let timer: number | undefined
 
@@ -28,7 +28,12 @@ export function useLiveUpdates(active: boolean) {
       connection.addEventListener('alive', stillConnected)
       connection.addEventListener('order-changed', (event) => {
         stillConnected()
-        changedOrders.add(JSON.parse(event.data).id)
+        const { id } = JSON.parse(event.data)
+        loader.loadAgain(['orders', 'list'], ['orders', id], ['sagas', 'list'], ['sagas', id])
+      })
+      connection.addEventListener('dead-letters-changed', () => {
+        stillConnected()
+        loader.loadAgain(['dead-letters'])
       })
       stillConnected()
     }
@@ -60,29 +65,27 @@ export function useLiveUpdates(active: boolean) {
 }
 
 /**
- * Loads changed orders again. Always one load after the other, with a pause between them.
+ * Loads changed data again. Always one load after the other, with a pause between them.
  * On a busy day, an operator gets hundreds of messages every second.
  */
-class ChangedOrders {
-  private readonly ids = new Set<string>()
+class Loader {
+  /** The text of the key is the key of the map, so the same data waits only once. */
+  private readonly waiting = new Map<string, QueryKey>()
   private loading = false
 
   constructor(private readonly client: QueryClient) {}
 
-  async add(id: string) {
-    this.ids.add(id)
+  async loadAgain(...changed: QueryKey[]) {
+    changed.forEach((key) => this.waiting.set(JSON.stringify(key), key))
     if (this.loading) {
       return
     }
     this.loading = true
-    while (this.ids.size > 0) {
-      const now = [...this.ids]
-      this.ids.clear()
+    while (this.waiting.size > 0) {
+      const now = [...this.waiting.values()]
+      this.waiting.clear()
       // Only the data that is on the screen is really loaded.
-      await Promise.all([
-        this.client.invalidateQueries({ queryKey: ['orders', 'list'] }),
-        ...now.map((changed) => this.client.invalidateQueries({ queryKey: ['orders', changed] })),
-      ])
+      await Promise.all(now.map((queryKey) => this.client.invalidateQueries({ queryKey })))
       await new Promise((resolve) => setTimeout(resolve, PAUSE_BETWEEN_LOADS))
     }
     this.loading = false

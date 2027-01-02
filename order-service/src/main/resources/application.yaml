@@ -29,6 +29,17 @@ spring:
       # Without this, a quantity of 2.7 is silently saved as 2.
       accept-float-as-int: false
 
+  http:
+    # Only for the simulator in demo mode. Without limits, it could block our requests.
+    clients:
+      connect-timeout: 2s
+      read-timeout: 5s
+
+demo:
+  # Operators can break the simulated systems. Never switch it on for real work.
+  enabled: ${DEMO_ENABLED:false}
+  simulator-url: ${DEMO_SIMULATOR_URL:http://localhost:8082}
+
 server:
   port: 8080
 

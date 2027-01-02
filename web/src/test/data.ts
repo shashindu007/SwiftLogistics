@@ -14,6 +14,13 @@ export const OTHER_CLIENT: Account = {
   role: 'CLIENT',
 }
 
+export const OPERATOR: Account = {
+  id: '01a2d546-0000-7000-8000-000000000003',
+  email: 'operator@example.com',
+  name: 'First operator',
+  role: 'OPERATOR',
+}
+
 export const ORDER: Order = {
   id: '01a2d546-0000-7000-8000-00000000000a',
   orderNumber: 'ORD-1001',

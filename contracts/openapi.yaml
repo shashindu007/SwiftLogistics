@@ -18,6 +18,10 @@ tags:
   - name: Dead letters
     description: Messages between the services that could not be handled. Only for operators.
   - name: Live updates
+  - name: Demo
+    description: >
+      Breaks and repairs the simulated CMS, WMS and ROS. These addresses exist only with the setting DEMO_ENABLED=true.
+      Without it, they give 404.
 
 paths:
   /auth/register:
@@ -438,6 +442,7 @@ paths:
         '200':
           description: >
             The event "order-changed" means: the order with this id has a new status or a new step.
+            The event "dead-letters-changed" has no id and goes only to operators.
             The event "alive" comes at the start and then at least every 15 seconds. Without it, the connection is broken.
           content:
             text/event-stream:
@@ -454,6 +459,40 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
+
+  /demo/switches:
+    get:
+      tags: [Demo]
+      operationId: getSwitches
+      summary: What is wrong with each simulated system (operator only)
+      responses:
+        '200': { $ref: '#/components/responses/Switches' }
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '403': { $ref: '#/components/responses/WrongRole' }
+        '404': { $ref: '#/components/responses/NoDemo' }
+        '503': { $ref: '#/components/responses/NoSimulator' }
+
+  /demo/switches/{system}/{mode}:
+    put:
+      tags: [Demo]
+      operationId: setSwitch
+      summary: Break or repair one simulated system (operator only)
+      parameters:
+        - name: system
+          in: path
+          required: true
+          schema: { type: string, enum: [CMS, WMS, ROS] }
+        - name: mode
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/FailureMode' }
+      responses:
+        '200': { $ref: '#/components/responses/Switches' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '403': { $ref: '#/components/responses/WrongRole' }
+        '404': { $ref: '#/components/responses/NoDemo' }
+        '503': { $ref: '#/components/responses/NoSimulator' }
 
 components:
   securitySchemes:
@@ -507,6 +546,27 @@ components:
           schema: { $ref: '#/components/schemas/Problem' }
     EmailUsed:
       description: Another account has this email
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Switches:
+      description: The mode of each system
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [CMS, WMS, ROS]
+            properties:
+              CMS: { $ref: '#/components/schemas/FailureMode' }
+              WMS: { $ref: '#/components/schemas/FailureMode' }
+              ROS: { $ref: '#/components/schemas/FailureMode' }
+    NoDemo:
+      description: The demo mode is off
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NoSimulator:
+      description: The simulator does not answer
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -596,6 +656,13 @@ components:
         reference: { type: string, description: The number that the system gave to the order }
         error: { type: string, description: Why the last reported attempt failed }
         problemSince: { type: string, format: date-time, description: Only while the step has a problem }
+
+    FailureMode:
+      type: string
+      enum: [NORMAL, DOWN, SLOW, REFUSE, LOSE_ANSWER]
+      description: >
+        SLOW: the answer comes too late. REFUSE: the system says no to every new order, but cancelling works.
+        LOSE_ANSWER: the system does its work, but its answer never arrives.
 
     DeadLetter:
       type: object
