@@ -16,7 +16,11 @@ import org.springframework.context.annotation.Import;
         "OPERATOR_EMAIL=" + IntegrationTest.OPERATOR_EMAIL,
         "OPERATOR_PASSWORD=" + IntegrationTest.OPERATOR_PASSWORD,
         // The .env file of a developer can switch it on.
-        "DEMO_ENABLED=false"
+        "DEMO_ENABLED=false",
+        // A period never ends during the tests. So a test cannot fail because a new period starts in the middle of it.
+        "limits.visitor.period=1000d",
+        "limits.login.period=1000d",
+        "limits.order.period=1000d"
 })
 @AutoConfigureMockMvc
 @Import({TestContainers.class, TestUsers.class, TestRoutes.class})

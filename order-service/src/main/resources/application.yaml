@@ -35,6 +35,22 @@ spring:
       connect-timeout: 2s
       read-timeout: 5s
 
+# Who sends more requests in one period gets the answer 429. A period can be at most one day, because older counters
+# are deleted.
+limits:
+  # Logins and new accounts from one address. High, because a whole office can have the same address.
+  visitor:
+    requests: 100
+    period: 15m
+  # Logins with one email from one address.
+  login:
+    requests: 10
+    period: 15m
+  # New orders of one client.
+  order:
+    requests: 120
+    period: 1m
+
 routes:
   # Every route starts at the warehouse.
   start:

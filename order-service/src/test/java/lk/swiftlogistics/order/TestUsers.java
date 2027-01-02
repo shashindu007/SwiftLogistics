@@ -49,7 +49,8 @@ public class TestUsers {
     }
 
     private MvcTestResult post(String address, Cookie session, String body) {
-        return mvc.post().uri(address).cookie(session)
+        // Each request comes from another address. So the many logins of the tests never reach a limit.
+        return mvc.post().uri(address).cookie(session).remoteAddress(UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON).content(body).exchange();
     }
 }

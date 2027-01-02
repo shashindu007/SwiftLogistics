@@ -8,6 +8,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.util.List;
 import java.util.UUID;
+import lk.swiftlogistics.order.limits.Limit;
+import lk.swiftlogistics.order.limits.RequestLimits;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -26,9 +28,11 @@ import org.springframework.web.bind.annotation.RestController;
 class OrderController {
 
     private final OrderService orders;
+    private final RequestLimits limits;
 
-    OrderController(OrderService orders) {
+    OrderController(OrderService orders, RequestLimits limits) {
         this.orders = orders;
+        this.limits = limits;
     }
 
     /** 202 means: the order is saved, and the other systems get it later. */
@@ -37,6 +41,7 @@ class OrderController {
     Order submit(@AuthenticationPrincipal Jwt session,
                  @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 100) String idempotencyKey,
                  @Valid @RequestBody NewOrderRequest request) {
+        limits.check(Limit.ORDER, session.getSubject());
         return orders.submit(userId(session), idempotencyKey, request);
     }
 
