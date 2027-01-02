@@ -2,7 +2,13 @@
 
 A delivery platform that connects three different systems. A client sends one order, and the platform passes it to all of them, even if one system is down for a while.
 
-**Status:** in development. The features below are being built.
+![The operator plans the routes of the drivers](docs/images/operator.jpg)
+
+**No order is lost, even when a system is down.** The [failure demo](#failure-demo) shows it:
+
+1. The warehouse system stops, and 100 orders come in. All of them are accepted.
+2. The warehouse system starts again, and the waiting orders continue by themselves.
+3. The warehouse has exactly 100 packages. No order is lost, and no order is there twice.
 
 ## Overview
 
@@ -38,6 +44,14 @@ SwiftLogistics is the middleware between them. It translates between the three p
 - An order waits and continues later when a system is down
 - Finished steps are undone when a system refuses an order
 - The same request sent twice creates only one order
+
+## Screenshots
+
+| Client: the order and its history | Driver: the next stop, on a phone |
+|---|---|
+| <img src="docs/images/client.png" alt="An order with its history and the signature of the recipient" width="520"> | <img src="docs/images/driver.png" alt="The next stop of a driver" width="260"> |
+
+All names and addresses in the pictures are invented.
 
 ## Architecture
 
@@ -95,7 +109,7 @@ The dashed boxes are external systems. They are simulated in this project.
 | Database | PostgreSQL |
 | Frontend | React, TypeScript, Tailwind CSS |
 | Integration | SOAP, REST, TCP sockets |
-| Testing | JUnit, Testcontainers |
+| Testing | JUnit, Testcontainers, Vitest, k6 |
 | DevOps | Docker Compose, GitHub Actions, Caddy |
 
 ## How to run
@@ -104,7 +118,7 @@ Copy `.env.example` to `.env` and change every password. On Windows, use `.\mvnw
 
 ### The full system
 
-You need Java and Docker. Docker needs 2 GB of memory.
+You need Docker with 2 GB of memory, and Java. The version of Java is in [pom.xml](pom.xml).
 
 ```bash
 ./mvnw package -DskipTests
@@ -114,6 +128,16 @@ docker compose --profile app up -d --build --wait
 Open `https://localhost`. The browser shows a warning, because on your own computer, Caddy makes the certificate itself. This is normal. To log in as the operator, use the email and the password from `.env`.
 
 If another program already uses the ports 80 and 443, change `HTTP_PORT` and `HTTPS_PORT` in `.env`, for example to 8000 and 8443. Then open `https://localhost:8443`. To stop everything, use `docker compose --profile app stop`.
+
+### Try it
+
+Each browser keeps only one login. So use a private window or another browser for the second person.
+
+1. Write `DEMO_ENABLED=true` into `.env` before you start the system. Then the operator gets a page that can break the three systems, and a button that plays the loading of a vehicle.
+2. Create a client account and send an order. After some seconds, it is ready.
+3. Log in as the operator. On the page "Routes", create a driver, plan the routes, and load the vehicle.
+4. Log in as the driver, take a photo or a signature, and deliver the package.
+5. The client sees the delivery at once, without a refresh.
 
 ### For development
 
@@ -143,6 +167,51 @@ You need Java, Docker and Node.js.
    ```
 
 The API is described in [contracts/openapi.yaml](contracts/openapi.yaml). Run the tests with `./mvnw verify`.
+
+## Failure demo
+
+The full system must run. On Windows, use Git Bash.
+
+```bash
+ORDER_SERVICE=https://localhost demo/failure-demo.sh
+```
+
+The result, a little shortened:
+
+```text
+The WMS is down.
+100 orders sent: 100 accepted, 0 refused.
+Packages: 0.
+The WMS works again after 14 seconds.
+The last order was confirmed 12 seconds after the WMS came back.
+Packages: 100.
+No order is lost, and no order is there twice.
+```
+
+At the end, the script compares the orders of the clients with the orders in all three systems. More failures are tested automatically, for example a crash in the middle of an order, a stopped RabbitMQ and a stopped database: [FailureCasesTest.java](failure-tests/src/test/java/lk/swiftlogistics/failures/FailureCasesTest.java).
+
+## Results
+
+Measured on one laptop, with 50 orders per second for 2 minutes:
+
+| | Target | Result |
+|---|---|---|
+| Lost or doubled orders | 0 | 0 of 6,001 |
+| 95% of the answers are faster than | 300 ms | 152 ms |
+| Memory of the whole system | 2 GB | 1,001 MB |
+
+More numbers, also the weak points: [docs/results.md](docs/results.md).
+
+## Decisions
+
+Each document has the problem, the decision, the other options and the result.
+
+| Topic | Decisions |
+|---|---|
+| Orders | [Accept first, process later](docs/adr/0001-answer-202.md), [outbox](docs/adr/0002-outbox.md), [RabbitMQ](docs/adr/0003-rabbitmq.md) |
+| Workflow and failures | [One coordinator for the saga](docs/adr/0004-saga-coordinator.md), [retries in the database](docs/adr/0005-retries-in-the-database.md), [undo refused orders](docs/adr/0011-undo-refused-orders.md), [dead letters](docs/adr/0012-dead-letters.md), [comparison of all systems](docs/adr/0014-comparison.md) |
+| Website | [Live updates](docs/adr/0006-server-sent-events.md), [photos in PostgreSQL](docs/adr/0008-photos-in-postgresql.md), [login cookie](docs/adr/0010-login-cookie.md), [route planning](docs/adr/0013-route-planning.md) |
+| Setup | [One open door and Docker names](docs/adr/0007-docker-names.md), [one simulator](docs/adr/0009-one-simulator.md) |
 
 ## About
 

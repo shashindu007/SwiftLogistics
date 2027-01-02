@@ -57,9 +57,10 @@ post() {
   curl -ksf -i -H 'Content-Type: application/json' -d "$2" "$ORDER_SERVICE/api/v1$1"
 }
 
-# Each order has its own key. The status of the answer and the answer itself go into two files.
+# Each order has its own key. When the connection breaks, curl sends the same order again with the same key, like our
+# website. So no order is there twice. The status of the answer and the answer itself go into two files.
 submit() {
-  curl -ksS -o "$work/answer-$1" -w '%{http_code}\n' "$ORDER_SERVICE/api/v1/orders" \
+  curl -ksS --retry 3 --retry-all-errors -o "$work/answer-$1" -w '%{http_code}\n' "$ORDER_SERVICE/api/v1/orders" \
     -H "Cookie: $cookie" -H "Idempotency-Key: demo-$run-$1" -H 'Content-Type: application/json' \
     -d '{"product": "Tea set", "quantity": 2, "weightGrams": 1200, "recipientName": "Nimal Perera",
          "address": "12 Galle Road, Colombo 03", "latitude": 6.9101, "longitude": 79.8508, "priority": "NORMAL"}' \
