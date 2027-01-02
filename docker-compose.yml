@@ -163,6 +163,17 @@ services:
       start_period: 180s
       start_interval: 3s
 
+  # The load test, see load-tests/run.sh. It uses the network of Caddy, so it opens https://localhost like a browser.
+  k6:
+    profiles: [load]
+    image: grafana/k6:2.4.0
+    mem_limit: 256m
+    network_mode: "service:caddy"
+    working_dir: /load-tests
+    command: run --quiet orders.js
+    volumes:
+      - ./load-tests:/load-tests:ro
+
 volumes:
   postgres-data:
   rabbitmq-data:
