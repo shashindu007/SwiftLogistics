@@ -1,5 +1,8 @@
 name: swiftlogistics
 
+# docker compose up -d --wait                          only PostgreSQL and RabbitMQ, for development
+# docker compose --profile app up -d --build --wait    the full system, https://localhost
+
 services:
   postgres:
     image: postgres:18.7
@@ -44,6 +47,123 @@ services:
       start_period: 60s
       start_interval: 5s
 
+  # ---- The full system. These containers start only with "--profile app".
+
+  # The only door from outside: HTTPS, the website and the way to order-service.
+  caddy:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    mem_limit: 64m
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      # The certificates.
+      - caddy-data:/data
+    healthcheck:
+      # This address of Caddy works only inside the container.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+
+  # No open port. So nobody can go around Caddy.
+  order-service:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: infra/java/Dockerfile
+      args:
+        MODULE: order-service
+    mem_limit: 448m
+    restart: unless-stopped
+    environment:
+      ORDERS_DB_URL: jdbc:postgresql://postgres:5432/orders
+      ORDERS_DB_PASSWORD: ${ORDERS_DB_PASSWORD}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?Copy .env.example to .env first}
+      OPERATOR_EMAIL: ${OPERATOR_EMAIL:?Copy .env.example to .env first}
+      OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:?Copy .env.example to .env first}
+      DEMO_ENABLED: ${DEMO_ENABLED:-false}
+      DEMO_SIMULATOR_URL: http://legacy-simulator:8082
+    depends_on:
+      # Not RabbitMQ: clients can send orders without it.
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health/readiness"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 180s
+      start_interval: 3s
+
+  integration-service:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: infra/java/Dockerfile
+      args:
+        MODULE: integration-service
+    mem_limit: 448m
+    restart: unless-stopped
+    environment:
+      INTEGRATION_DB_URL: jdbc:postgresql://postgres:5432/integration
+      INTEGRATION_DB_PASSWORD: ${INTEGRATION_DB_PASSWORD}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      CMS_URL: http://legacy-simulator:8082/cms
+      WMS_HOST: legacy-simulator
+      ROS_URL: http://legacy-simulator:8082/ros
+      ROS_API_KEY: ${ROS_API_KEY:?Copy .env.example to .env first}
+    ports:
+      # Only for the scripts in the folder "demo".
+      - "127.0.0.1:8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/actuator/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 180s
+      start_interval: 3s
+
+  # Plays the CMS, the WMS and the ROS.
+  legacy-simulator:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: infra/java/Dockerfile
+      args:
+        MODULE: legacy-simulator
+    mem_limit: 320m
+    restart: unless-stopped
+    environment:
+      ROS_API_KEY: ${ROS_API_KEY}
+    ports:
+      # Only for the scripts in the folder "demo".
+      - "127.0.0.1:8082:8082"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8082/actuator/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 180s
+      start_interval: 3s
+
 volumes:
   postgres-data:
   rabbitmq-data:
+  caddy-data:

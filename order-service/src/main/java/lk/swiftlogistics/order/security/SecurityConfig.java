@@ -63,6 +63,9 @@ class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 // The cookie is SameSite=Strict, so another website cannot use it.
                 .csrf(csrf -> csrf.disable())
+                // This rule (HSTS) is for all ports of a host name. On localhost, it would also stop the
+                // development server of the website, which has no HTTPS. Caddy sends HTTP to HTTPS anyway.
+                .headers(headers -> headers.httpStrictTransportSecurity(hsts -> hsts.disable()))
                 .build();
     }
 

@@ -1,0 +1,29 @@
+{
+	# For a browser that opens an address of only numbers. It does not say which certificate it wants.
+	default_sni localhost
+}
+
+{$SITE_ADDRESS:localhost} {
+	# Caddy sends live updates at once, because it knows their type (text/event-stream).
+	handle /api/* {
+		reverse_proxy order-service:8080
+	}
+
+	# Everything else is the website. So nobody can reach /actuator from outside.
+	handle {
+		root * /srv
+		# /orders/7 is a page of React and not a file.
+		try_files {path} /index.html
+		file_server
+		encode
+		header {
+			# Only our own scripts can run. Pictures can also come from the map.
+			Content-Security-Policy "default-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+			# OpenStreetMap must see which website uses its map.
+			Referrer-Policy strict-origin-when-cross-origin
+			X-Content-Type-Options nosniff
+			# The browser asks each time if a file is still the same. So nobody sees an old version of the website.
+			Cache-Control no-cache
+		}
+	}
+}

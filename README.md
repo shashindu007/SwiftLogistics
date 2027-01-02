@@ -100,16 +100,32 @@ The dashed boxes are external systems. They are simulated in this project.
 
 ## How to run
 
+Copy `.env.example` to `.env` and change every password. On Windows, use `.\mvnw.cmd` in place of `./mvnw`.
+
+### The full system
+
+You need Java and Docker. Docker needs 2 GB of memory.
+
+```bash
+./mvnw package -DskipTests
+docker compose --profile app up -d --build --wait
+```
+
+Open `https://localhost`. The browser shows a warning, because on your own computer, Caddy makes the certificate itself. This is normal. To log in as the operator, use the email and the password from `.env`.
+
+If another program already uses the ports 80 and 443, change `HTTP_PORT` and `HTTPS_PORT` in `.env`, for example to 8000 and 8443. Then open `https://localhost:8443`. To stop everything, use `docker compose --profile app stop`.
+
+### For development
+
 You need Java, Docker and Node.js.
 
-1. Copy `.env.example` to `.env` and change every password.
-2. Start PostgreSQL and RabbitMQ:
+1. Start PostgreSQL and RabbitMQ:
 
    ```bash
    docker compose up -d --wait
    ```
 
-3. Start each program in its own terminal. `legacy-simulator` plays the CMS, the WMS and the ROS:
+2. Start each program in its own terminal. `legacy-simulator` plays the CMS, the WMS and the ROS:
 
    ```bash
    ./mvnw -pl legacy-simulator spring-boot:run
@@ -117,8 +133,8 @@ You need Java, Docker and Node.js.
    ./mvnw -pl order-service spring-boot:run
    ```
 
-4. Check that it works: `http://localhost:8080/actuator/health/readiness` shows `UP`.
-5. Start the website and open `http://localhost:5173`:
+3. Check that it works: `http://localhost:8080/actuator/health/readiness` shows `UP`.
+4. Start the website and open `http://localhost:5173`:
 
    ```bash
    cd web
@@ -126,7 +142,7 @@ You need Java, Docker and Node.js.
    npm run dev
    ```
 
-The API is described in [contracts/openapi.yaml](contracts/openapi.yaml). Run the tests with `./mvnw verify`. On Windows, use `.\mvnw.cmd`.
+The API is described in [contracts/openapi.yaml](contracts/openapi.yaml). Run the tests with `./mvnw verify`.
 
 ## About
 

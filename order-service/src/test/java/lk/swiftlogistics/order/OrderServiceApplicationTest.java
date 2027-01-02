@@ -18,4 +18,11 @@ class OrderServiceApplicationTest {
                 .hasStatusOk()
                 .bodyJson().extractingPath("$.status").isEqualTo("UP");
     }
+
+    @Test
+    void doesNotForceHttpsOnAllPortsOfThisHost() {
+        assertThat(mvc.get().uri("/actuator/health/readiness").secure(true))
+                .hasStatusOk()
+                .doesNotContainHeader("Strict-Transport-Security");
+    }
 }

@@ -4,7 +4,9 @@
 #   demo/failure-demo.sh          the WMS comes back as soon as all orders wait for it
 #   demo/failure-demo.sh 180      the WMS is down for at least 180 seconds, so the orders have the longest delay
 #
-# PostgreSQL, RabbitMQ and the three programs must run.
+# PostgreSQL, RabbitMQ and the three programs must run. When all of them run in Docker, only Caddy is open:
+#
+#   ORDER_SERVICE=https://localhost demo/failure-demo.sh
 #
 # Exit code: 0 = every order was accepted, each one has exactly one package, and demo/compare.sh has no difference
 #            1 = something is wrong, or something does not answer
@@ -50,13 +52,14 @@ sql() {
 }
 
 # post <address> <json>. Prints the headers too, because the login answers with a cookie.
+# -k: on this computer, Caddy makes its certificate itself, so curl does not know it.
 post() {
-  curl -sf -i -H 'Content-Type: application/json' -d "$2" "$ORDER_SERVICE/api/v1$1"
+  curl -ksf -i -H 'Content-Type: application/json' -d "$2" "$ORDER_SERVICE/api/v1$1"
 }
 
 # Each order has its own key. The status of the answer and the answer itself go into two files.
 submit() {
-  curl -s -o "$work/answer-$1" -w '%{http_code}\n' "$ORDER_SERVICE/api/v1/orders" \
+  curl -ksS -o "$work/answer-$1" -w '%{http_code}\n' "$ORDER_SERVICE/api/v1/orders" \
     -H "Cookie: $cookie" -H "Idempotency-Key: demo-$run-$1" -H 'Content-Type: application/json' \
     -d '{"product": "Tea set", "quantity": 2, "weightGrams": 1200, "recipientName": "Nimal Perera",
          "address": "12 Galle Road, Colombo 03", "latitude": 6.9101, "longitude": 79.8508, "priority": "NORMAL"}' \
@@ -130,7 +133,11 @@ done
 wait
 accepted=$(cat "$work"/status-* | grep -c '^202$')
 echo "$ORDERS orders sent: $accepted accepted, $((ORDERS - accepted)) refused."
-[ "$accepted" -eq "$ORDERS" ] || give_up "every order must be accepted"
+if [ "$accepted" -ne "$ORDERS" ]; then
+  echo "How often, and which status (000 = no answer):"
+  grep -hv '^202$' "$work"/status-* | sort | uniq -c
+  give_up "every order must be accepted"
+fi
 grep -oh '"orderNumber":"[^"]*"' "$work"/answer-* | cut -d '"' -f 4 > "$work/numbers"
 
 wait_for_all "Orders that wait for the WMS" waiting_orders

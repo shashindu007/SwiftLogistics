@@ -1,0 +1,8 @@
+# Nothing can get into an image, except the files in this list. So no password gets in by mistake.
+*
+!*/target/*.jar
+!contracts/openapi.yaml
+!web
+web/node_modules
+web/dist
+**/.env*

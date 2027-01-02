@@ -48,6 +48,12 @@ demo:
 
 server:
   port: 8080
+  request:
+    header:
+      forwarded:
+        # Caddy sends the address of the visitor in X-Forwarded-For. Without this, every visitor looks like Caddy.
+        # Tomcat believes this header only when the sender is in our own network.
+        strategy: web-server
 
 logging:
   level:
