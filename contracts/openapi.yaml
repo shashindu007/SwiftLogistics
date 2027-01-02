@@ -17,6 +17,8 @@ tags:
     description: The steps of an order in the CMS, the WMS and the ROS. Only for operators.
   - name: Dead letters
     description: Messages between the services that could not be handled. Only for operators.
+  - name: Routes
+    description: Which driver delivers which orders, and in which order. Only for operators.
   - name: Live updates
   - name: Demo
     description: >
@@ -104,6 +106,21 @@ paths:
         '503': { $ref: '#/components/responses/NotAvailable' }
 
   /drivers:
+    get:
+      tags: [Accounts]
+      operationId: listDrivers
+      summary: All drivers by name (operator only)
+      responses:
+        '200':
+          description: The drivers
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Account' }
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '403': { $ref: '#/components/responses/WrongRole' }
+        '503': { $ref: '#/components/responses/NotAvailable' }
     post:
       tags: [Accounts]
       operationId: createDriver
@@ -428,6 +445,137 @@ paths:
         '409': { $ref: '#/components/responses/MessageNotOpen' }
         '503': { $ref: '#/components/responses/NotAvailable' }
 
+  /routes/plan:
+    post:
+      tags: [Routes]
+      operationId: planRoutes
+      summary: Plan the routes of one day (operator only)
+      description: >
+        Takes the orders that wait in the warehouse, urgent ones first and then the oldest, at most 1,000.
+        The ROS plans them in the background. When it is down, the plan waits and is finished later.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [day, vehicles]
+              properties:
+                day: { type: string, format: date, description: Today or later, in the time of Sri Lanka }
+                vehicles:
+                  type: array
+                  description: Each driver has one vehicle
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: object
+                    required: [driverId, maxWeightGrams]
+                    properties:
+                      driverId: { type: string, format: uuid }
+                      maxWeightGrams: { type: integer, format: int64, minimum: 1, maximum: 100000000 }
+      responses:
+        '202':
+          description: The plan is saved and will not be lost
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoutePlan' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '403': { $ref: '#/components/responses/WrongRole' }
+        '409':
+          description: No order is waiting, or one of the drivers already has a route on this day
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503': { $ref: '#/components/responses/NotAvailable' }
+
+  /routes/plans/{id}:
+    get:
+      tags: [Routes]
+      operationId: getRoutePlan
+      summary: The state of one plan (operator only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The plan
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoutePlan' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '403': { $ref: '#/components/responses/WrongRole' }
+        '404':
+          description: There is no such plan
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503': { $ref: '#/components/responses/NotAvailable' }
+
+  /routes:
+    get:
+      tags: [Routes]
+      operationId: listRoutes
+      summary: The routes of one day, by the name of the driver (operator only)
+      parameters:
+        - name: day
+          in: query
+          description: Without it, today in Sri Lanka
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: One route for each driver. It has no stops while its plan is REQUESTED.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Route' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '403': { $ref: '#/components/responses/WrongRole' }
+        '503': { $ref: '#/components/responses/NotAvailable' }
+
+  /routes/waiting-orders:
+    get:
+      tags: [Routes]
+      operationId: listWaitingOrders
+      summary: Packed orders that are on no route, in the order of the next plan (operator only)
+      parameters:
+        - name: problem
+          in: query
+          description: >
+            false: the orders for the next plan. true: the orders that cannot be planned,
+            because the ROS does not know them.
+          schema: { type: boolean, default: false }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        '200':
+          description: One page of orders
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, size, total]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/WaitingOrder' }
+                  page: { type: integer }
+                  size: { type: integer }
+                  total: { type: integer, format: int64, description: Number of orders on all pages }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '403': { $ref: '#/components/responses/WrongRole' }
+        '503': { $ref: '#/components/responses/NotAvailable' }
+
   /stream:
     get:
       tags: [Live updates]
@@ -657,6 +805,60 @@ components:
         error: { type: string, description: Why the last reported attempt failed }
         problemSince: { type: string, format: date-time, description: Only while the step has a problem }
 
+    RoutePlan:
+      type: object
+      required: [id, day, status, notPlanned, requestedAt]
+      properties:
+        id: { type: string, format: uuid }
+        day: { type: string, format: date }
+        status:
+          type: string
+          enum: [REQUESTED, PLANNED, FAILED]
+          description: >
+            REQUESTED: the ROS has not answered yet. FAILED: the ROS refuses the plan, and the orders wait again.
+        problem: { type: string, description: Only when the plan is FAILED }
+        notPlanned: { type: integer, description: Number of orders that fit in no vehicle. They wait again. }
+        requestedAt: { type: string, format: date-time }
+    Route:
+      type: object
+      required: [id, planId, planStatus, driverId, driverName, maxWeightGrams, distanceMeters, stops]
+      properties:
+        id: { type: string, format: uuid }
+        planId: { type: string, format: uuid }
+        planStatus: { type: string, enum: [REQUESTED, PLANNED, FAILED] }
+        driverId: { type: string, format: uuid }
+        driverName: { type: string }
+        maxWeightGrams: { type: integer, format: int64 }
+        distanceMeters: { type: integer, format: int64, description: 'On straight lines, not on roads' }
+        stops:
+          type: array
+          description: In the order of the delivery
+          items: { $ref: '#/components/schemas/RouteStop' }
+    RouteStop:
+      type: object
+      required: [orderId, orderNumber, address, latitude, longitude, weightGrams, priority, status]
+      properties:
+        orderId: { type: string, format: uuid }
+        orderNumber: { type: string, examples: [ORD-1042] }
+        address: { type: string }
+        latitude: { type: number }
+        longitude: { type: number }
+        weightGrams: { type: integer }
+        priority: { type: string, enum: [NORMAL, HIGH] }
+        status: { $ref: '#/components/schemas/OrderStatus' }
+    WaitingOrder:
+      type: object
+      required: [orderId, orderNumber, address, latitude, longitude, weightGrams, priority, createdAt]
+      properties:
+        orderId: { type: string, format: uuid }
+        orderNumber: { type: string, examples: [ORD-1042] }
+        address: { type: string }
+        latitude: { type: number }
+        longitude: { type: number }
+        weightGrams: { type: integer }
+        priority: { type: string, enum: [NORMAL, HIGH] }
+        createdAt: { type: string, format: date-time }
+        problem: { type: string, description: Why this order cannot be planned }
     FailureMode:
       type: string
       enum: [NORMAL, DOWN, SLOW, REFUSE, LOSE_ANSWER]

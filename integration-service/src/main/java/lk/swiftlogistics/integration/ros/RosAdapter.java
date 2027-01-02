@@ -5,7 +5,6 @@ import java.util.Optional;
 import lk.swiftlogistics.integration.saga.DeliveryOrder;
 import lk.swiftlogistics.integration.saga.SagaStep;
 import lk.swiftlogistics.integration.saga.StepRefusedException;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.ProblemDetail;
 import org.springframework.stereotype.Component;
@@ -28,8 +27,8 @@ class RosAdapter implements SagaStep {
 
     private final RestClient ros;
 
-    RosAdapter(RestClient.Builder builder, @Value("${ros.url}") String url, @Value("${ros.api-key}") String apiKey) {
-        this.ros = builder.baseUrl(url).defaultHeader("X-Api-Key", apiKey).build();
+    RosAdapter(RestClient rosClient) {
+        this.ros = rosClient;
     }
 
     @Override

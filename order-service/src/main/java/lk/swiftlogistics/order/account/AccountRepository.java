@@ -1,5 +1,6 @@
 package lk.swiftlogistics.order.account;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -49,6 +50,14 @@ class AccountRepository {
                 .param("email", email)
                 .query(String.class)
                 .optional();
+    }
+
+    /** By name. The id decides when two users have the same name. */
+    List<Account> findByRole(Role role) {
+        return jdbc.sql("SELECT id, email, name, role FROM app_user WHERE role = :role ORDER BY name, id")
+                .param("role", role.name())
+                .query(Account.class)
+                .list();
     }
 
     boolean operatorExists() {

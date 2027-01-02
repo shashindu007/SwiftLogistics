@@ -3,7 +3,6 @@ package lk.swiftlogistics.integration.events;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 import java.util.Set;
-import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.AmqpRejectAndDontRequeueException;
@@ -25,6 +24,12 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 class EventReader {
 
+    /** What a listener does with its event. Unlike a Consumer, it can also wait. */
+    interface Work<T> {
+
+        void accept(T event) throws InterruptedException;
+    }
+
     private static final Logger log = LoggerFactory.getLogger(EventReader.class);
 
     private final JsonMapper json;
@@ -37,14 +42,14 @@ class EventReader {
         this.database = database;
     }
 
-    <T extends OrderEvent> void handle(Message message, Class<T> type, Consumer<T> work) throws InterruptedException {
+    <T extends IncomingEvent> void handle(Message message, Class<T> type, Work<T> work) throws InterruptedException {
         T event = read(message, type);
         try {
             work.accept(event);
         } catch (DataIntegrityViolationException exception) {
             throw broken("The database refuses the content", exception);
         } catch (RuntimeException exception) {
-            log.warn("{} is tried again: {}", event.orderNumber(), exception.getMessage());
+            log.warn("{} is tried again: {}", event.name(), exception.getMessage());
             // RabbitMQ counts how often an event comes back. After 20 times, it goes to the dead letter queue.
             // So we keep the event here as long as our database is down.
             database.waitUntilItAnswers();

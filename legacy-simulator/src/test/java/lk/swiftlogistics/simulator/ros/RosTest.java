@@ -78,9 +78,28 @@ class RosTest {
     }
 
     @Test
-    void aPlanWithoutVehiclesOrWithAnUnknownStopIsRefused() {
+    void aPlanWithoutVehiclesIsRefused() {
         assertThat(plan("[]", "STOP-0")).hasStatus(HttpStatus.BAD_REQUEST);
-        assertRefused(plan("[{\"id\": \"VAN-1\", \"maxWeightGrams\": 1}]", "STOP-0"), HttpStatus.NOT_FOUND, "UNKNOWN_STOP");
+    }
+
+    @Test
+    void theAnswerNamesAllUnknownStops() {
+        String known = stopId(add(newOrder(), "key-" + newOrder(), 6.93, 79.87));
+
+        MvcTestResult refused = plan("[{\"id\": \"VAN-1\", \"maxWeightGrams\": 5000}]", "STOP-0", known, "STOP-1", "STOP-0");
+
+        assertRefused(refused, HttpStatus.NOT_FOUND, "UNKNOWN_STOP");
+        assertThat(JsonPath.<List<String>>read(bodyOf(refused), "$.unknownStops")).containsExactly("STOP-0", "STOP-1");
+    }
+
+    /** The platform keeps the old numbers. A new stop with an old number would be a wrong delivery. */
+    @Test
+    void theNumbersStartWithTheTimeSoARestartNeverUsesAnOldNumber() {
+        long oneHourAgo = System.currentTimeMillis() - 3_600_000;
+
+        String stopId = stopId(add(newOrder(), "key-" + newOrder(), 6.93, 79.87));
+
+        assertThat(Long.parseLong(stopId.substring("STOP-".length()))).isGreaterThan(oneHourAgo);
     }
 
     @Test

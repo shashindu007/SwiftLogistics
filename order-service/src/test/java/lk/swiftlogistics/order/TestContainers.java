@@ -44,4 +44,11 @@ class TestContainers {
         Queue queue = new Queue("test.saga-retry-requested");
         return new Declarables(queue, BindingBuilder.bind(queue).to(eventsExchange).with("saga.retry.requested"));
     }
+
+    /** The same for a route plan. */
+    @Bean
+    Declarables testRoutePlanQueue(TopicExchange eventsExchange) {
+        Queue queue = new Queue("test.route-plan-requested");
+        return new Declarables(queue, BindingBuilder.bind(queue).to(eventsExchange).with("route.plan.requested"));
+    }
 }

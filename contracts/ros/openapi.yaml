@@ -129,10 +129,19 @@ paths:
         '400': { $ref: '#/components/responses/Refused' }
         '401': { $ref: '#/components/responses/Refused' }
         '404':
-          description: One of the stops does not exist
+          description: Some of the stops do not exist. Nothing is planned.
           content:
             application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - type: object
+                    required: [unknownStops]
+                    properties:
+                      unknownStops:
+                        type: array
+                        description: All stops of the request that do not exist. A request without them works.
+                        items: { type: string }
 
 components:
   securitySchemes:
@@ -173,7 +182,7 @@ components:
       type: object
       required: [stopId, orderNumber]
       properties:
-        stopId: { type: string, examples: [STOP-301] }
+        stopId: { type: string, examples: [STOP-1798882200301] }
         orderNumber: { type: string }
     Problem:
       type: object

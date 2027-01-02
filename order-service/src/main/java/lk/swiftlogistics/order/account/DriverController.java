@@ -1,7 +1,9 @@
 package lk.swiftlogistics.order.account;
 
 import jakarta.validation.Valid;
+import java.util.List;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -17,6 +19,11 @@ class DriverController {
 
     DriverController(AccountService accounts) {
         this.accounts = accounts;
+    }
+
+    @GetMapping
+    List<Account> listDrivers() {
+        return accounts.listDrivers();
     }
 
     @PostMapping

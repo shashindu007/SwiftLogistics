@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import lk.swiftlogistics.order.events.IncomingEvent;
 import lk.swiftlogistics.order.steps.StepChange;
 import lk.swiftlogistics.order.steps.StepStatus;
 
@@ -15,7 +16,7 @@ record IntegrationEvent(
         @NotNull UUID orderId,
         @NotNull Integer sequence,
         @NotNull Instant occurredAt,
-        @NotNull Data data) {
+        @NotNull Data data) implements IncomingEvent {
 
     static final String STEP_CHANGED = "saga.step.changed";
     static final String ORDER_CONFIRMED = "order.confirmed";
@@ -29,8 +30,13 @@ record IntegrationEvent(
                 String step, String reference, Integer attempt, String error) {
     }
 
-    /** Finds content that we cannot use, before we change anything. */
-    void check() {
+    @Override
+    public String name() {
+        return type + " for order " + orderId;
+    }
+
+    @Override
+    public void check() {
         orderStatus();
         if (type.equals(STEP_CHANGED)) {
             stepChange();

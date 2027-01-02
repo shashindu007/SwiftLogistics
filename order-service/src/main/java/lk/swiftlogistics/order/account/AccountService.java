@@ -1,6 +1,7 @@
 package lk.swiftlogistics.order.account;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -43,6 +44,10 @@ class AccountService {
     Account get(UUID id) {
         return accounts.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Please log in"));
+    }
+
+    List<Account> listDrivers() {
+        return accounts.findByRole(Role.DRIVER);
     }
 
     boolean operatorExists() {

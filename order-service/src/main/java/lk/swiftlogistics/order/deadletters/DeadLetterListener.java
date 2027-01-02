@@ -29,7 +29,8 @@ class DeadLetterListener {
     }
 
     @RabbitListener(queues = {
-            DeadLetterQueues.INTEGRATION_EVENTS, DeadLetterQueues.ORDER_RECEIVED, DeadLetterQueues.SAGA_RETRY})
+            DeadLetterQueues.INTEGRATION_EVENTS, DeadLetterQueues.ROUTE_EVENTS,
+            DeadLetterQueues.ORDER_RECEIVED, DeadLetterQueues.SAGA_RETRY, DeadLetterQueues.ROUTE_PLAN})
     void receive(Message message) throws InterruptedException {
         boolean firstTry = true;
         while (!isSaved(message, firstTry)) {

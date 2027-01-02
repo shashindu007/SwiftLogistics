@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "route.plan.failed, version 1",
+  "description": "The ROS refuses this plan, and it would refuse it again. Sent by integration-service to the exchange swift.events with the routing key route.plan.failed. When the ROS is only down, this event is not sent, because integration-service tries again. The same event can arrive more than once. A reader must ignore fields that it does not know.",
+  "type": "object",
+  "required": ["eventId", "type", "version", "occurredAt", "data"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "type": { "const": "route.plan.failed" },
+    "version": { "const": 1 },
+    "occurredAt": { "type": "string", "format": "date-time", "description": "UTC" },
+    "data": {
+      "type": "object",
+      "required": ["planId", "reason"],
+      "properties": {
+        "planId": { "type": "string", "format": "uuid" },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 500, "description": "Why the ROS refuses it. Only for operators." }
+      }
+    }
+  }
+}

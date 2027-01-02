@@ -54,7 +54,7 @@ class WmsServerTest {
             WmsMessage found = client.ask(WmsMessage.of("QUERY").with("order", order));
 
             assertThat(registered.type()).isEqualTo("OK");
-            assertThat(registered.get("package")).matches("PKG-\\d+");
+            assertThat(registered.get("package")).as("starts with the time").matches("PKG-\\d{13}");
             assertThat(found.get("package")).isEqualTo(registered.get("package"));
             assertThat(found.get("status")).isIn("REGISTERED", "READY");
         }

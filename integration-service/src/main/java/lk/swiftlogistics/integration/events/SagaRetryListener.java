@@ -20,6 +20,6 @@ class SagaRetryListener {
     @RabbitListener(queues = QueueConfig.SAGA_RETRY_QUEUE)
     void receive(Message message) throws InterruptedException {
         events.handle(message, SagaRetryRequested.class,
-                event -> sagas.restart(event.orderId(), event.orderNumber(), event.sequence()));
+                event -> sagas.restart(event.orderId(), event.data().orderNumber(), event.sequence()));
     }
 }

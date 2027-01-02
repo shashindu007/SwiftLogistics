@@ -25,7 +25,8 @@ class RosStops implements ActiveOrders {
     private final Map<String, Stop> byKey = new HashMap<>();
     private final Map<String, Stop> byId = new HashMap<>();
     private final Switches switches;
-    private int lastNumber = 300;
+    /** Starts with the time. So after a restart, no new stop gets the number of a stop from before. */
+    private long lastNumber = System.currentTimeMillis();
 
     RosStops(Switches switches) {
         this.switches = switches;
@@ -71,8 +72,13 @@ class RosStops implements ActiveOrders {
         return byId.values().stream().filter(stop -> stop.content().orderNumber().equals(orderNumber)).findFirst();
     }
 
+    /** When some stops do not exist, the answer names all of them. So the client can ask again without them. */
     synchronized List<Stop> getAll(List<String> stopIds) {
-        return stopIds.stream().distinct().map(this::get).toList();
+        List<String> unknown = stopIds.stream().distinct().filter(stopId -> !byId.containsKey(stopId)).toList();
+        if (!unknown.isEmpty()) {
+            throw new UnknownStopsException(unknown);
+        }
+        return stopIds.stream().distinct().map(byId::get).toList();
     }
 
     @Override
@@ -83,13 +89,5 @@ class RosStops implements ActiveOrders {
     @Override
     public synchronized List<String> activeOrderNumbers() {
         return byId.values().stream().map(stop -> stop.content().orderNumber()).toList();
-    }
-
-    private Stop get(String stopId) {
-        Stop stop = byId.get(stopId);
-        if (stop == null) {
-            throw new RosRefusedException(HttpStatus.NOT_FOUND, "UNKNOWN_STOP", "The ROS does not know " + stopId);
-        }
-        return stop;
     }
 }

@@ -2,7 +2,9 @@ package lk.swiftlogistics.simulator.ros;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -57,6 +59,17 @@ class RoutePlannerTest {
 
         assertThat(plan.routes()).isEmpty();
         assertThat(plan.notPlanned()).containsExactly("heavy");
+    }
+
+    /** The largest request that the contract allows. Clients wait only a few seconds for the answer. */
+    @Test
+    void aThousandStopsForOneVehicleArePlannedInTime() {
+        List<Stop> stops = randomStops(1_000, 3);
+
+        RoutePlan plan = assertTimeout(Duration.ofSeconds(3),
+                () -> planner.plan(COLOMBO, List.of(new Vehicle("A", NO_LIMIT)), stops));
+
+        assertThat(plan.routes().getFirst().stopIds()).hasSize(1_000);
     }
 
     // ---- 2-opt

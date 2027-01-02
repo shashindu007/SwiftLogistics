@@ -45,7 +45,7 @@ class SecurityConfig {
                         .requestMatchers("/actuator/health/**").permitAll()
                         .requestMatchers(HttpMethod.POST, PUBLIC_PATHS.toArray(String[]::new)).permitAll()
                         .requestMatchers("/api/v1/drivers/**", "/api/v1/sagas/**", "/api/v1/dead-letters/**",
-                                "/api/v1/demo/**")
+                                "/api/v1/routes/**", "/api/v1/demo/**")
                                 .hasRole("OPERATOR")
                         .requestMatchers(HttpMethod.POST, "/api/v1/orders").hasRole("CLIENT")
                         .requestMatchers("/api/v1/orders/**").hasAnyRole("CLIENT", "OPERATOR")

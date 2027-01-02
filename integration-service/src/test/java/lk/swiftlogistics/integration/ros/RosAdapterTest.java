@@ -44,7 +44,7 @@ class RosAdapterTest {
                 "Nimal Perera", "12 Galle Road", 6.9101, 79.8508);
 
         try (SilentServer server = new SilentServer()) {
-            RosAdapter adapter = new RosAdapter(builder, server.url(), "key");
+            RosAdapter adapter = new RosAdapter(builder.baseUrl(server.url()).build());
             Instant start = Instant.now();
 
             assertThat(catchThrowable(() -> adapter.execute(order)))

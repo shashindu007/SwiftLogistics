@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "route.planned, version 1",
+  "description": "The ROS has planned the routes. Sent by integration-service to the exchange swift.events with the routing key route.planned. The answer for one plan can arrive more than once, also with another eventId. A reader must use only the first one, and it must ignore fields that it does not know.",
+  "type": "object",
+  "required": ["eventId", "type", "version", "occurredAt", "data"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "type": { "const": "route.planned" },
+    "version": { "const": 1 },
+    "occurredAt": { "type": "string", "format": "date-time", "description": "UTC" },
+    "data": {
+      "type": "object",
+      "description": "Every stop of the request is in exactly one of the three lists.",
+      "required": ["planId", "routes", "notPlanned", "unknownStops"],
+      "properties": {
+        "planId": { "type": "string", "format": "uuid" },
+        "routes": {
+          "type": "array",
+          "description": "Only the vehicles that have work.",
+          "items": {
+            "type": "object",
+            "required": ["vehicleId", "stopIds", "distanceMeters"],
+            "properties": {
+              "vehicleId": { "type": "string", "format": "uuid", "description": "The id of the vehicle in route.plan.requested." },
+              "stopIds": {
+                "type": "array",
+                "description": "In the order of the delivery.",
+                "minItems": 1,
+                "items": { "type": "string" }
+              },
+              "distanceMeters": { "type": "integer", "minimum": 0 }
+            }
+          }
+        },
+        "notPlanned": {
+          "type": "array",
+          "description": "These stops fit in no vehicle.",
+          "items": { "type": "string" }
+        },
+        "unknownStops": {
+          "type": "array",
+          "description": "The ROS does not know these stops. The others are planned without them.",
+          "items": { "type": "string" }
+        }
+      }
+    }
+  }
+}

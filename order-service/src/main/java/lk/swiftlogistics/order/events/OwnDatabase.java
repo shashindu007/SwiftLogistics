@@ -1,11 +1,11 @@
-package lk.swiftlogistics.order.orders;
+package lk.swiftlogistics.order.events;
 
 import java.time.Duration;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
-/** Knows if the database of this service works. {@link IntegrationEventListener} uses it after an error. */
+/** Knows if the database of this service works. {@link EventReader} uses it after an error. */
 @Component
 class OwnDatabase {
 

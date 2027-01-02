@@ -27,7 +27,16 @@ public class Outbox {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void add(String type, UUID orderId, int sequence, Object data) {
-        Event event = new Event(UUID.randomUUID(), type, VERSION, Instant.now(), orderId, sequence, data);
-        events.insert(event.eventId(), orderId, type, json.writeValueAsString(event));
+        save(new Event(UUID.randomUUID(), type, VERSION, Instant.now(), orderId, sequence, data));
+    }
+
+    /** For an event about many orders. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void add(String type, Object data) {
+        save(new Event(UUID.randomUUID(), type, VERSION, Instant.now(), null, null, data));
+    }
+
+    private void save(Event event) {
+        events.insert(event.eventId(), event.orderId(), event.type(), json.writeValueAsString(event));
     }
 }

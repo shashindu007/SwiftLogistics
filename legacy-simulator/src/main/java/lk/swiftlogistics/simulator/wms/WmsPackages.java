@@ -30,8 +30,9 @@ class WmsPackages implements ActiveOrders {
     private final List<WmsEvent> events = new ArrayList<>();
     private final List<Consumer<WmsEvent>> listeners = new ArrayList<>();
     private final Switches switches;
-    private int lastNumber = 88000;
-    /** Starts with the time, so it is also higher after a restart. Clients ask for "all events after this number". */
+    /** Starts with the time. So after a restart, no new package gets the number of a package from before. */
+    private long lastNumber = System.currentTimeMillis();
+    /** Also starts with the time, because clients ask for "all events after this number". */
     private long lastSeq = System.currentTimeMillis();
 
     WmsPackages(Switches switches) {

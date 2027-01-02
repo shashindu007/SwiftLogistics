@@ -21,6 +21,9 @@ class QueueConfig {
     static final String SAGA_RETRY = "saga.retry.requested";
     static final String SAGA_RETRY_QUEUE = "integration.saga-retry-requested";
     static final String SAGA_RETRY_DEAD_QUEUE = "integration.saga-retry-requested.dead";
+    static final String ROUTE_PLAN = "route.plan.requested";
+    static final String ROUTE_PLAN_QUEUE = "integration.route-plan-requested";
+    static final String ROUTE_PLAN_DEAD_QUEUE = "integration.route-plan-requested.dead";
 
     @Bean
     TopicExchange eventsExchange() {
@@ -41,6 +44,12 @@ class QueueConfig {
     @Bean
     Declarables sagaRetryQueues(TopicExchange eventsExchange, DirectExchange deadLetterExchange) {
         return queues(SAGA_RETRY, SAGA_RETRY_QUEUE, SAGA_RETRY_DEAD_QUEUE,
+                eventsExchange, deadLetterExchange);
+    }
+
+    @Bean
+    Declarables routePlanQueues(TopicExchange eventsExchange, DirectExchange deadLetterExchange) {
+        return queues(ROUTE_PLAN, ROUTE_PLAN_QUEUE, ROUTE_PLAN_DEAD_QUEUE,
                 eventsExchange, deadLetterExchange);
     }
 

@@ -10,13 +10,13 @@ import java.util.UUID;
  * The contract is in contracts/events.
  */
 record SagaRetryRequested(@NotNull UUID orderId, @NotNull Integer sequence, @NotNull @Valid Data data)
-        implements OrderEvent {
+        implements IncomingEvent {
 
     record Data(@NotBlank String orderNumber) {
     }
 
     @Override
-    public String orderNumber() {
+    public String name() {
         return data.orderNumber;
     }
 }

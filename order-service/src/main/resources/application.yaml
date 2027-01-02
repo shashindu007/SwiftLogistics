@@ -35,6 +35,12 @@ spring:
       connect-timeout: 2s
       read-timeout: 5s
 
+routes:
+  # Every route starts at the warehouse.
+  start:
+    latitude: 6.9271
+    longitude: 79.8612
+
 demo:
   # Operators can break the simulated systems. Never switch it on for real work.
   enabled: ${DEMO_ENABLED:false}

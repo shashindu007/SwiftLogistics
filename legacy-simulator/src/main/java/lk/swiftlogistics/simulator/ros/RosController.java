@@ -75,4 +75,11 @@ class RosController {
         problem.setProperty("code", exception.code());
         return problem;
     }
+
+    @ExceptionHandler
+    ProblemDetail unknownStops(UnknownStopsException exception) {
+        ProblemDetail problem = refused(exception);
+        problem.setProperty("unknownStops", exception.stopIds());
+        return problem;
+    }
 }
