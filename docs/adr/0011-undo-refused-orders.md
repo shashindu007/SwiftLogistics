@@ -12,7 +12,7 @@ Only a clear "no" from a system rejects an order. Every other error is temporary
 - **The step that was refused is undone too.** An earlier attempt can be saved in the other system, although its answer was lost.
 - **An undo asks with the order number, not with the reference.** After a lost answer, we have no reference.
 - **An undo can be repeated.** "I do not know this order" and "it is already cancelled" are both good answers.
-- **An undo that fails is tried again**, with the same growing delay. After 10 attempts, about 5 minutes, the saga becomes `NEEDS_ATTENTION`, and we stop. Now a system has an order that nobody wants, and a person should know this.
+- **An undo that fails is tried again**, with the same growing delay. After 10 attempts, 4 to 5 minutes, the saga becomes `NEEDS_ATTENTION`, and we stop. Now a system has an order that nobody wants, and a person should know this.
 - **An operator can start it again.** `order-service` saves the name of the operator and sends the event `saga.retry.requested`. It has the number of the problem that the operator saw, so a double click or an old request changes nothing.
 - **The client sees `REJECTED` and the reason only when everything is undone.** Before that, the order keeps its old status, for example `PROCESSING`.
 

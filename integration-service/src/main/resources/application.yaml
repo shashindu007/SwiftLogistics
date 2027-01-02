@@ -38,7 +38,7 @@ spring:
 
 saga:
   # After this many failed attempts to cancel a refused order in one system, an operator must look at it.
-  # With the growing delay, 10 attempts need about 5 minutes.
+  # With the growing delay, 10 attempts need 4 to 5 minutes.
   max-undo-attempts: 10
 
 cms:

@@ -11,8 +11,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 class RetryDelayTest {
 
     @ParameterizedTest
-    @CsvSource({"1, 2", "2, 4", "3, 8", "4, 16", "5, 32", "6, 60", "7, 60", "100000, 60"})
-    void theDelayGrowsUntilOneMinute(int attempt, int seconds) {
+    @CsvSource({"1, 2", "2, 4", "3, 8", "4, 16", "5, 32", "6, 45", "7, 45", "100000, 45"})
+    void theDelayGrowsUntil45Seconds(int attempt, int seconds) {
         for (int i = 0; i < 100; i++) {
             assertThat(RetryDelay.afterAttempt(attempt))
                     .isBetween(Duration.ofSeconds(seconds), Duration.ofMillis(seconds * 1200L));
