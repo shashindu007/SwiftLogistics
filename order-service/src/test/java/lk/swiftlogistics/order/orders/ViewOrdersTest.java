@@ -12,6 +12,7 @@ import lk.swiftlogistics.order.TestUsers;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -117,12 +118,24 @@ class ViewOrdersTest {
     }
 
     @Test
-    void anotherClientsOrderLooksLikeAnUnknownOrder() {
+    void theHistoryOfANewOrderHasOneEntry() {
+        Cookie client = users.newClient();
+        String id = submit(client, "Tea set");
+
+        MvcTestResult timeline = get("/api/v1/orders/" + id + "/timeline", client);
+
+        assertThat(timeline).hasStatusOk();
+        assertThat(JsonPath.<List<String>>read(bodyOf(timeline), "$[*].status")).containsExactly("RECEIVED");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "/timeline"})
+    void anotherClientsOrderLooksLikeAnUnknownOrder(String page) {
         Cookie client = users.newClient();
         String idOfAnotherClient = submit(users.newClient(), "Lamp");
 
-        MvcTestResult notMine = get("/api/v1/orders/" + idOfAnotherClient, client);
-        MvcTestResult unknown = get("/api/v1/orders/" + UUID.randomUUID(), client);
+        MvcTestResult notMine = get("/api/v1/orders/" + idOfAnotherClient + page, client);
+        MvcTestResult unknown = get("/api/v1/orders/" + UUID.randomUUID() + page, client);
 
         assertThat(notMine).hasStatus(HttpStatus.NOT_FOUND);
         assertThat(unknown).hasStatus(HttpStatus.NOT_FOUND);

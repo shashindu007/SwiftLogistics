@@ -3,7 +3,9 @@ package lk.swiftlogistics.order.orders;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import lk.swiftlogistics.order.outbox.Outbox;
@@ -49,6 +51,24 @@ class OrderService {
     Order get(UUID id, UUID userId, boolean isOperator) {
         return orders.findVisible(id, userId, isOperator)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "There is no such order"));
+    }
+
+    /**
+     * Every status that the order has had, oldest first. It uses the same rule as {@link OrderProgress},
+     * so the history and the status of the order never say different things.
+     */
+    List<TimelineEntry> timeline(UUID id, UUID userId, boolean isOperator) {
+        Order order = get(id, userId, isOperator);
+        List<TimelineEntry> timeline = new ArrayList<>();
+        timeline.add(new TimelineEntry(OrderStatus.RECEIVED, order.createdAt()));
+        for (String payload : orders.findEvents(id)) {
+            IntegrationEvent event = json.readValue(payload, IntegrationEvent.class);
+            OrderStatus next = event.orderStatus();
+            if (timeline.getLast().status().canMoveTo(next)) {
+                timeline.add(new TimelineEntry(next, event.occurredAt()));
+            }
+        }
+        return timeline;
     }
 
     /** The first page has the number 0. */

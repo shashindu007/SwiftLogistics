@@ -100,7 +100,7 @@ The dashed boxes are external systems. They are simulated in this project.
 
 ## How to run
 
-You need Java and Docker.
+You need Java, Docker and Node.js.
 
 1. Copy `.env.example` to `.env` and change every password.
 2. Start PostgreSQL and RabbitMQ:
@@ -118,6 +118,13 @@ You need Java and Docker.
    ```
 
 4. Check that it works: `http://localhost:8080/actuator/health/readiness` shows `UP`.
+5. Start the website and open `http://localhost:5173`:
+
+   ```bash
+   cd web
+   npm install
+   npm run dev
+   ```
 
 The API is described in [contracts/openapi.yaml](contracts/openapi.yaml). Run the tests with `./mvnw verify`. On Windows, use `.\mvnw.cmd`.
 

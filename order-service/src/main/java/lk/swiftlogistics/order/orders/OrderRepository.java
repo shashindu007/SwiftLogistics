@@ -156,6 +156,14 @@ class OrderRepository {
                 .optional();
     }
 
+    /** The content of all events of one order. By their number, because they can arrive in the wrong order. */
+    List<String> findEvents(UUID orderId) {
+        return jdbc.sql("SELECT payload FROM order_event WHERE order_id = :orderId ORDER BY sequence")
+                .param("orderId", orderId)
+                .query(String.class)
+                .list();
+    }
+
     /** Newest first. The id decides when two orders have the same time, so the pages never mix. */
     List<Order> listVisible(UUID userId, boolean isOperator, int limit, long offset) {
         return jdbc.sql("SELECT " + ORDER_COLUMNS + " FROM client_order WHERE " + VISIBLE_TO_USER + """

@@ -37,3 +37,26 @@ jobs:
           name: program-logs
           path: failure-tests/target/logs/
           retention-days: 7
+
+  web:
+    name: Website
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # "ci" installs exactly the versions of package-lock.json.
+      - run: npm ci
+      # The build creates the types from the contract. So a wrong use of the API stops here.
+      - run: npm run build
+      - run: npm run lint
+      - run: npm test

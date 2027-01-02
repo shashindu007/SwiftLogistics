@@ -115,6 +115,22 @@ class OrderProgressTest {
     }
 
     @Test
+    void theHistoryHasEveryStatusInTheRightOrder() throws IOException {
+        send("package.status.changed", 9, "\"packageNumber\": \"PKG-1\", \"status\": \"READY\"");
+        send("order.confirmed", 8, REFERENCES);
+        send("saga.step.changed", 3, "\"step\": \"CMS\", \"status\": \"DONE\", \"reference\": \"CMS-1\"");
+        send("saga.step.changed", 2, "\"step\": \"CMS\", \"status\": \"RUNNING\"");
+        waitForEvents(4);
+
+        String timeline = bodyOf(mvc.get().uri("/api/v1/orders/" + orderId + "/timeline").cookie(client).exchange());
+
+        assertThat(JsonPath.<List<String>>read(timeline, "$[*].status"))
+                .containsExactly("RECEIVED", "PROCESSING", "CONFIRMED", "READY");
+        assertThat(JsonPath.<String>read(timeline, "$[0].at")).isEqualTo(JsonPath.read(order(), "$.createdAt"));
+        assertThat(JsonPath.<String>read(timeline, "$[3].at")).isEqualTo("2027-01-04T08:00:00Z");
+    }
+
+    @Test
     void theClientSeesWhyAnOrderIsRejectedAndThisIsFinal() throws IOException {
         send("saga.step.changed", 2, "\"step\": \"ROS\", \"status\": \"REFUSED\"");
         waitForStatus("PROCESSING");

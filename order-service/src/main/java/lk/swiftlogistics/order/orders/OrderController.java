@@ -6,6 +6,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -50,6 +51,11 @@ class OrderController {
     @GetMapping("/{id}")
     Order get(@AuthenticationPrincipal Jwt session, HttpServletRequest http, @PathVariable UUID id) {
         return orders.get(id, userId(session), http.isUserInRole("OPERATOR"));
+    }
+
+    @GetMapping("/{id}/timeline")
+    List<TimelineEntry> timeline(@AuthenticationPrincipal Jwt session, HttpServletRequest http, @PathVariable UUID id) {
+        return orders.timeline(id, userId(session), http.isUserInRole("OPERATOR"));
     }
 
     private UUID userId(Jwt session) {

@@ -1,0 +1,2 @@
+# Created from contracts/openapi.yaml before each start, test and build.
+src/api/schema.d.ts
