@@ -31,6 +31,21 @@ test('the page shows every step and the reason of a rejected order', async () =>
   expect(screen.getByText('2.5 kg')).toBeVisible()
 })
 
+test('the client sees why an order was not delivered', async () => {
+  server
+    .on(`GET /orders/${ORDER.id}`, { status: 200, body: { ...ORDER, status: 'DELIVERY_FAILED' } })
+    .on(`GET /orders/${ORDER.id}/timeline`, {
+      status: 200,
+      body: [
+        { status: 'RECEIVED', at: ORDER.createdAt },
+        { status: 'DELIVERY_FAILED', at: '2027-01-02T09:00:00Z', reason: 'RECIPIENT_NOT_AVAILABLE' },
+      ],
+    })
+  openPage(`/orders/${ORDER.id}`)
+
+  expect(await screen.findByText('Nobody was there')).toBeVisible()
+})
+
 test('an unknown order has a clear message', async () => {
   server
     .on(`GET /orders/${ORDER.id}`, problem(404, 'Not found'))

@@ -9,7 +9,10 @@ import lk.swiftlogistics.order.events.IncomingEvent;
 import lk.swiftlogistics.order.steps.StepChange;
 import lk.swiftlogistics.order.steps.StepStatus;
 
-/** An event from integration-service. It has only the fields that we need. The contracts are in contracts/events. */
+/**
+ * An event in the history of an order. It has only the fields that we need. Nearly all of them come from
+ * integration-service, and their contracts are in contracts/events. Only {@link OrderDelivery} creates its own ones.
+ */
 record IntegrationEvent(
         @NotNull UUID eventId,
         @NotNull String type,
@@ -22,12 +25,19 @@ record IntegrationEvent(
     static final String ORDER_CONFIRMED = "order.confirmed";
     static final String ORDER_REJECTED = "order.rejected";
     static final String PACKAGE_CHANGED = "package.status.changed";
+    /** Only inside this service. They never arrive over RabbitMQ. */
+    static final String ORDER_DELIVERED = "order.delivered";
+    static final String DELIVERY_FAILED = "order.delivery-failed";
 
     private static final Set<String> SYSTEMS = Set.of("CMS", "WMS", "ROS");
 
     /** Each type of event fills only some of these fields. */
     record Data(String status, Map<String, String> references, String reason,
                 String step, String reference, Integer attempt, String error) {
+
+        static Data withReason(String reason) {
+            return new Data(null, null, reason, null, null, null, null);
+        }
     }
 
     @Override
@@ -37,6 +47,9 @@ record IntegrationEvent(
 
     @Override
     public void check() {
+        if (type.equals(ORDER_DELIVERED) || type.equals(DELIVERY_FAILED)) {
+            throw new IllegalArgumentException("Only a driver can send " + type);
+        }
         orderStatus();
         if (type.equals(STEP_CHANGED)) {
             stepChange();
@@ -62,12 +75,19 @@ record IntegrationEvent(
                 data.reference, data.attempt, data.error);
     }
 
+    /** Only for DELIVERY_FAILED. */
+    DeliveryFailure deliveryFailure() {
+        return type.equals(DELIVERY_FAILED) ? DeliveryFailure.valueOf(data.reason) : null;
+    }
+
     /** The status that an order has after this event. */
     OrderStatus orderStatus() {
         return switch (type) {
             case STEP_CHANGED -> OrderStatus.PROCESSING;
             case ORDER_CONFIRMED -> OrderStatus.CONFIRMED;
             case ORDER_REJECTED -> OrderStatus.REJECTED;
+            case ORDER_DELIVERED -> OrderStatus.DELIVERED;
+            case DELIVERY_FAILED -> OrderStatus.DELIVERY_FAILED;
             case PACKAGE_CHANGED -> switch (data.status) {
                 case "READY" -> OrderStatus.READY;
                 case "LOADED" -> OrderStatus.OUT_FOR_DELIVERY;

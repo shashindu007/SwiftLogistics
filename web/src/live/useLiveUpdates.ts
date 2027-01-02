@@ -29,12 +29,12 @@ export function useLiveUpdates(active: boolean) {
       connection.addEventListener('order-changed', (event) => {
         stillConnected()
         const { id } = JSON.parse(event.data)
-        // A packed order waits for a route, so the routes change too.
-        loader.loadAgain(['orders', 'list'], ['orders', id], ['sagas', 'list'], ['sagas', id], ['routes'])
+        // A packed order waits for a route, and a driver sees when a package is on the vehicle.
+        loader.loadAgain(['orders', 'list'], ['orders', id], ['sagas', 'list'], ['sagas', id], ['routes'], ['driver'])
       })
       connection.addEventListener('route-changed', () => {
         stillConnected()
-        loader.loadAgain(['routes'])
+        loader.loadAgain(['routes'], ['driver'])
       })
       connection.addEventListener('dead-letters-changed', () => {
         stillConnected()

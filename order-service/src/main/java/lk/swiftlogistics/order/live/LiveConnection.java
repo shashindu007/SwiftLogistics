@@ -56,7 +56,7 @@ class LiveConnection {
 
     /** Never waits for the browser. */
     void send(LiveMessage message) {
-        if (!isOperator && !belongsTo(message.userId())) {
+        if (!isOperator && !message.userIds().contains(userId)) {
             return;
         }
         if (!waiting.offer(message)) {

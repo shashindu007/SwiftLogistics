@@ -125,6 +125,14 @@ class OrderRepository {
                 .update();
     }
 
+    /** For an event that this service creates itself. Only after lockStatus, so two events never get the same number. */
+    int nextSequence(UUID orderId) {
+        return jdbc.sql("SELECT coalesce(max(sequence), 1) + 1 FROM order_event WHERE order_id = :orderId")
+                .param("orderId", orderId)
+                .query(Integer.class)
+                .single();
+    }
+
     void saveReferences(UUID id, Map<String, String> references) {
         jdbc.sql("""
                         UPDATE client_order SET cms_reference = :cms, wms_reference = :wms, ros_reference = :ros

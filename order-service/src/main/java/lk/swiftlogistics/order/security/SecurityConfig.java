@@ -47,6 +47,7 @@ class SecurityConfig {
                         .requestMatchers("/api/v1/drivers/**", "/api/v1/sagas/**", "/api/v1/dead-letters/**",
                                 "/api/v1/routes/**", "/api/v1/demo/**")
                                 .hasRole("OPERATOR")
+                        .requestMatchers("/api/v1/driver/**").hasRole("DRIVER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/orders").hasRole("CLIENT")
                         .requestMatchers("/api/v1/orders/**").hasAnyRole("CLIENT", "OPERATOR")
                         .anyRequest().authenticated())

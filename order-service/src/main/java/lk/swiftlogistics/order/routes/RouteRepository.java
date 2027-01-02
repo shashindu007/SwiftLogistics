@@ -1,7 +1,9 @@
 package lk.swiftlogistics.order.routes;
 
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -267,6 +269,59 @@ class RouteRepository {
                 .list();
     }
 
+    // ---- what the driver sees and does
+
+    List<DriverRoute.Stop> listDriverStops(UUID driverId, LocalDate day) {
+        return jdbc.sql("""
+                        SELECT order_id, order_number, recipient_name, address, latitude, longitude, product, quantity,
+                               weight_grams, priority, client_order.note, status, reason, finished_at
+                        FROM route_stop
+                        JOIN route ON route.id = route_stop.route_id
+                        JOIN client_order ON client_order.id = route_stop.order_id
+                        WHERE route.day = :day AND route.driver_id = :driverId
+                        ORDER BY position
+                        """)
+                .param("driverId", driverId)
+                .param("day", day)
+                .query(DriverRoute.Stop.class)
+                .list();
+    }
+
+    /** Like lockRoute. Returns false when this driver has no such stop, also when the route got another driver just now. */
+    boolean lockRouteOfStop(UUID orderId, UUID driverId) {
+        return jdbc.sql("""
+                        SELECT route.id FROM route JOIN route_stop ON route_stop.route_id = route.id
+                        WHERE order_id = :orderId AND driver_id = :driverId
+                        FOR UPDATE OF route
+                        """)
+                .param("orderId", orderId)
+                .param("driverId", driverId)
+                .query(UUID.class)
+                .optional()
+                .isPresent();
+    }
+
+    /** Returns nothing while the stop is open. */
+    Optional<StopResult> findResult(UUID orderId) {
+        return jdbc.sql("SELECT result, reason, note FROM route_stop WHERE order_id = :orderId AND finished_at IS NOT NULL")
+                .param("orderId", orderId)
+                .query(StopResult.class)
+                .optional();
+    }
+
+    void saveResult(UUID orderId, StopResult result, Instant at) {
+        jdbc.sql("""
+                        UPDATE route_stop SET result = :result, reason = :reason, note = :note, finished_at = :at
+                        WHERE order_id = :orderId
+                        """)
+                .param("orderId", orderId)
+                .param("result", result.result().name())
+                .param("reason", result.reason() == null ? null : result.reason().name())
+                .param("note", result.note())
+                .param("at", at.atOffset(ZoneOffset.UTC))
+                .update();
+    }
+
     // ---- what the operator sees
 
     List<Route> listRoutes(LocalDate day) {
@@ -295,7 +350,7 @@ class RouteRepository {
     private List<Route.Stop> listStops(LocalDate day) {
         return jdbc.sql("""
                         SELECT route_id, order_id, order_number, address, latitude, longitude, weight_grams,
-                               priority, status, finished_at
+                               priority, status, reason, route_stop.note, finished_at
                         FROM route_stop
                         JOIN route ON route.id = route_stop.route_id
                         JOIN client_order ON client_order.id = route_stop.order_id

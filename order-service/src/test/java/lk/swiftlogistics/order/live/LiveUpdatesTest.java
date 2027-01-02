@@ -21,6 +21,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
@@ -36,6 +37,8 @@ class LiveUpdatesTest {
 
     private static final Duration LIMIT = Duration.ofSeconds(30);
 
+    @Autowired
+    JdbcClient jdbc;
     @Autowired
     MockMvcTester mvc;
     @Autowired
@@ -108,14 +111,29 @@ class LiveUpdatesTest {
         MvcTestResult ofDriver = openStream(driver);
         MvcTestResult ofOtherDriver = openStream(users.newDriver());
         MvcTestResult ofOperator = openStream(users.operator());
-        String driverId = JsonPath.read(new String(mvc.get().uri("/api/v1/auth/me").cookie(driver).exchange()
-                .getResponse().getContentAsByteArray(), StandardCharsets.UTF_8), "$.id");
 
-        changes.publishEvent(new RouteChanged(UUID.fromString(driverId)));
+        changes.publishEvent(new RouteChanged(UUID.fromString(idOf(driver))));
 
         waitForMessage(ofDriver, "event:route-changed\ndata: {}\n\n");
         waitForMessage(ofOperator, "event:route-changed");
         assertThat(textOf(ofOtherDriver)).doesNotContain("route-changed");
+    }
+
+    /** For example when the warehouse has loaded the package. */
+    @Test
+    void theDriverHearsOfTheOrdersOnTheOwnRoute() {
+        Cookie driver = users.newDriver();
+        String order = submit(users.newClient());
+        putOnARoute(order, idOf(driver));
+        MvcTestResult ofDriver = openStream(driver);
+        MvcTestResult ofOtherDriver = openStream(users.newDriver());
+        MvcTestResult ofOperator = openStream(users.operator());
+
+        changes.publishEvent(new OrderChanged(UUID.fromString(order)));
+
+        waitForMessage(ofDriver, "event:order-changed\ndata: {\"id\":\"" + order + "\"}\n\n");
+        waitForMessage(ofOperator, order);
+        assertThat(textOf(ofOtherDriver)).doesNotContain(order);
     }
 
     @Test
@@ -189,6 +207,26 @@ class LiveUpdatesTest {
     /** Returns at once. The text of the answer grows later. */
     private MvcTestResult openStream(Cookie session) {
         return mvc.get().uri("/api/v1/stream").accept(MediaType.TEXT_EVENT_STREAM).cookie(session).asyncExchange();
+    }
+
+    private String idOf(Cookie user) {
+        return JsonPath.read(textOf(mvc.get().uri("/api/v1/auth/me").cookie(user).exchange()), "$.id");
+    }
+
+    private void putOnARoute(String order, String driver) {
+        jdbc.sql("""
+                        WITH plan AS (
+                            INSERT INTO route_plan (id, day, requested_by)
+                            VALUES (uuidv7(), current_date, :driver::uuid) RETURNING id
+                        ), new_route AS (
+                            INSERT INTO route (id, plan_id, day, driver_id, max_weight_grams)
+                            SELECT uuidv7(), id, current_date, :driver::uuid, 1000 FROM plan RETURNING id
+                        )
+                        INSERT INTO route_stop (order_id, route_id, position) SELECT :order::uuid, id, 1 FROM new_route
+                        """)
+                .param("order", order)
+                .param("driver", driver)
+                .update();
     }
 
     private String textOf(MvcTestResult stream) {

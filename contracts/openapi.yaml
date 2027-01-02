@@ -19,6 +19,8 @@ tags:
     description: Messages between the services that could not be handled. Only for operators.
   - name: Routes
     description: Which driver delivers which orders, and in which order. Only for operators.
+  - name: Driver
+    description: The own route of today. Only for drivers.
   - name: Live updates
   - name: Demo
     description: >
@@ -262,6 +264,7 @@ paths:
                   properties:
                     status: { $ref: '#/components/schemas/OrderStatus' }
                     at: { type: string, format: date-time }
+                    reason: { $ref: '#/components/schemas/DeliveryFailure' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/NotLoggedIn' }
         '403': { $ref: '#/components/responses/WrongRole' }
@@ -656,6 +659,66 @@ paths:
         '403': { $ref: '#/components/responses/WrongRole' }
         '503': { $ref: '#/components/responses/NotAvailable' }
 
+  /driver/route:
+    get:
+      tags: [Driver]
+      operationId: getDriverRoute
+      summary: The stops of today for the driver who is logged in (driver only)
+      responses:
+        '200':
+          description: The route of today. Without a route, the list of stops is empty.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DriverRoute' }
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '403': { $ref: '#/components/responses/WrongRole' }
+        '503': { $ref: '#/components/responses/NotAvailable' }
+
+  /driver/stops/{orderId}/result:
+    post:
+      tags: [Driver]
+      operationId: finishStop
+      summary: Say what happened at one of the own stops (driver only)
+      description: >
+        A result is final. The same result can be sent again, for example when the answer was lost.
+        It is saved once.
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [result]
+              properties:
+                result: { type: string, enum: [DELIVERED, FAILED] }
+                reason: { $ref: '#/components/schemas/DeliveryFailure' }
+                note:
+                  type: string
+                  maxLength: 500
+                  description: Only together with FAILED. The operator sees it, and the client does not.
+      responses:
+        '200':
+          description: The result is saved. This is the route of today after it.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DriverRoute' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/NotLoggedIn' }
+        '403': { $ref: '#/components/responses/WrongRole' }
+        '404':
+          description: There is no such stop, or it belongs to another driver
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409':
+          description: The package is not on the vehicle yet, or the stop already has another result
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '503': { $ref: '#/components/responses/NotAvailable' }
+
   /stream:
     get:
       tags: [Live updates]
@@ -663,7 +726,8 @@ paths:
       summary: One long answer that tells the browser when something has changed (Server-Sent Events)
       description: >
         A message has only a name and an id. The data comes from the normal address, with its normal owner check.
-        A client gets messages about the own orders, a driver about the own routes, and an operator about everything.
+        A client gets messages about the own orders, a driver about the own routes and their orders, and an operator
+        about everything.
         A message can be lost. So the browser loads everything again after each new connection.
         The stream ends together with the login.
       responses:
@@ -879,12 +943,18 @@ components:
 
     OrderStatus:
       type: string
-      enum: [RECEIVED, PROCESSING, CONFIRMED, READY, OUT_FOR_DELIVERY, REJECTED]
+      enum: [RECEIVED, PROCESSING, CONFIRMED, READY, OUT_FOR_DELIVERY, DELIVERED, DELIVERY_FAILED, REJECTED]
       description: >
         RECEIVED: the order is saved. PROCESSING: the CMS, the WMS and the ROS are getting it.
         CONFIRMED: all three have it. READY: the warehouse has packed it.
-        OUT_FOR_DELIVERY: it is on the vehicle. An order only moves forward.
-        REJECTED: one system refused the order, and it is cancelled everywhere. This never changes again.
+        OUT_FOR_DELIVERY: it is on the vehicle. DELIVERED: the recipient has it.
+        DELIVERY_FAILED: the driver was there, but could not deliver it.
+        REJECTED: one system refused the order, and it is cancelled everywhere.
+        An order only moves forward, and the last three never change again.
+    DeliveryFailure:
+      type: string
+      enum: [RECIPIENT_NOT_AVAILABLE, WRONG_ADDRESS, REFUSED_BY_RECIPIENT, DAMAGED, OTHER]
+      description: Why an order could not be delivered. It is only there after a failed delivery.
 
     Order:
       allOf:
@@ -966,6 +1036,36 @@ components:
         weightGrams: { type: integer }
         priority: { type: string, enum: [NORMAL, HIGH] }
         status: { $ref: '#/components/schemas/OrderStatus' }
+        reason: { $ref: '#/components/schemas/DeliveryFailure' }
+        note: { type: string, description: What the driver wrote about a failed delivery }
+        finishedAt: { type: string, format: date-time, description: Empty until the driver was there }
+    DriverRoute:
+      type: object
+      required: [day, stops]
+      properties:
+        day: { type: string, format: date, description: Today in Sri Lanka }
+        stops:
+          type: array
+          description: In the order of the delivery, also the finished ones
+          items: { $ref: '#/components/schemas/DriverStop' }
+    DriverStop:
+      type: object
+      required: [orderId, orderNumber, recipientName, address, latitude, longitude, product, quantity, weightGrams,
+                 priority, status]
+      properties:
+        orderId: { type: string, format: uuid }
+        orderNumber: { type: string, examples: [ORD-1042] }
+        recipientName: { type: string }
+        address: { type: string }
+        latitude: { type: number }
+        longitude: { type: number }
+        product: { type: string }
+        quantity: { type: integer }
+        weightGrams: { type: integer }
+        priority: { type: string, enum: [NORMAL, HIGH] }
+        note: { type: string, description: From the client, for example "ring twice" }
+        status: { $ref: '#/components/schemas/OrderStatus' }
+        reason: { $ref: '#/components/schemas/DeliveryFailure' }
         finishedAt: { type: string, format: date-time, description: Empty until the driver was there }
     WaitingOrder:
       type: object

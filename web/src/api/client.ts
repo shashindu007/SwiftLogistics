@@ -16,10 +16,12 @@ export class ApiError extends Error {
 interface Options {
   body?: unknown
   headers?: Record<string, string>
+  /** In milliseconds. Without it, the browser decides how long it waits. */
+  timeout?: number
 }
 
 /** All requests to order-service go through this function. The browser adds the login cookie by itself. */
-export async function request<T>(method: string, path: string, { body, headers }: Options = {}): Promise<T> {
+export async function request<T>(method: string, path: string, { body, headers, timeout }: Options = {}): Promise<T> {
   let response: Response
   let text: string
   try {
@@ -27,6 +29,7 @@ export async function request<T>(method: string, path: string, { body, headers }
       method,
       headers: body === undefined ? headers : { ...headers, 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: timeout === undefined ? undefined : AbortSignal.timeout(timeout),
     })
     // Inside the try, because the connection can also break in the middle of the answer.
     text = await response.text()

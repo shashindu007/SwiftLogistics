@@ -1,4 +1,5 @@
 import { Link, Navigate, Route, Routes } from 'react-router'
+import { DriverPage } from './driver/DriverPage'
 import { DeadLettersPage } from './operator/DeadLettersPage'
 import { DemoPage } from './operator/DemoPage'
 import { OperatorLayout } from './operator/OperatorLayout'
@@ -45,7 +46,7 @@ export function App() {
 
       <Route element={<RequireRole role="DRIVER" />}>
         <Route element={<Layout menu={[]} />}>
-          <Route path="/driver" element={<p>There is nothing here yet.</p>} />
+          <Route path="/driver" element={<DriverPage />} />
         </Route>
       </Route>
 

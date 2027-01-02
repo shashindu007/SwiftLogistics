@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import type { DayRoutes, Route, RouteStop } from '../../api/types'
 import { StatusLabel } from '../../orders/StatusLabel'
+import { DELIVERY_FAILURE } from '../../orders/status'
 import { showMinutes } from '../../ui/time'
 import { showKilograms, showKilometers } from '../../ui/units'
 import { useIsDemo } from '../operatorApi'
@@ -76,7 +77,7 @@ function Stops({ stops }: { stops: RouteStop[] }) {
   return (
     <ol className="max-h-80 divide-y divide-line overflow-auto rounded-md border border-line">
       {stops.map((stop, index) => (
-        <li key={stop.orderId} className={`flex items-center gap-3 px-3 py-2 ${stop.finishedAt ? 'opacity-60' : ''}`}>
+        <li key={stop.orderId} className={`flex items-center gap-3 px-3 py-2 ${stop.status === 'DELIVERED' ? 'opacity-60' : ''}`}>
           <span className="w-6 shrink-0 text-right text-sm text-muted tabular-nums">{index + 1}</span>
           <span className="min-w-0 flex-1">
             <Link to={`/operator/orders/${stop.orderId}`} className="font-mono text-sm font-medium text-brand underline">
@@ -84,6 +85,12 @@ function Stops({ stops }: { stops: RouteStop[] }) {
             </Link>
             {stop.priority === 'HIGH' && <strong className="ml-2 text-xs text-danger">Urgent</strong>}
             <span className="block truncate text-sm text-muted">{stop.address}</span>
+            {stop.reason && (
+              <span className="block text-sm break-words text-danger">
+                {DELIVERY_FAILURE[stop.reason]}
+                {stop.note && `: ${stop.note}`}
+              </span>
+            )}
           </span>
           <StatusLabel status={stop.status} />
         </li>

@@ -1,4 +1,4 @@
-import type { OrderStatus } from '../api/types'
+import type { DeliveryFailure, OrderStatus } from '../api/types'
 
 interface StatusText {
   label: string
@@ -33,9 +33,28 @@ export const STATUS: Record<OrderStatus, StatusText> = {
     meaning: 'It is on the vehicle.',
     color: 'border-brand bg-brand text-white',
   },
+  DELIVERED: {
+    label: 'Delivered',
+    meaning: 'The recipient has it.',
+    color: 'border-ink bg-ink text-white',
+  },
+  DELIVERY_FAILED: {
+    label: 'Not delivered',
+    meaning: 'The driver was there, but could not deliver it.',
+    color: 'border-danger bg-danger/10 text-danger',
+  },
   REJECTED: {
     label: 'Rejected',
     meaning: 'We cannot deliver this order. It is cancelled.',
     color: 'border-danger/40 bg-danger/10 text-danger',
   },
+}
+
+/** The driver chooses one of them, and the client and the operator see it. */
+export const DELIVERY_FAILURE: Record<DeliveryFailure, string> = {
+  RECIPIENT_NOT_AVAILABLE: 'Nobody was there',
+  WRONG_ADDRESS: 'The address is wrong',
+  REFUSED_BY_RECIPIENT: 'The recipient did not want it',
+  DAMAGED: 'The package is damaged',
+  OTHER: 'Another reason',
 }

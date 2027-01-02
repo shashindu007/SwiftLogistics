@@ -171,7 +171,7 @@ class UrgentOrdersTest extends RouteTestBase {
                 .content("{\"driverId\": \"" + newDriver + "\"}").exchange();
     }
 
-    /** The page of the driver does this later. */
+    /** Only on the route. The real request of a driver is in DriverRouteTest. */
     private void finishStop(String order) {
         jdbc.sql("UPDATE route_stop SET finished_at = clock_timestamp() WHERE order_id = :id::uuid").param("id", order)
                 .update();

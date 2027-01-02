@@ -65,12 +65,12 @@ class OrderService {
     List<TimelineEntry> timeline(UUID id, UUID userId, boolean isOperator) {
         Order order = get(id, userId, isOperator);
         List<TimelineEntry> timeline = new ArrayList<>();
-        timeline.add(new TimelineEntry(OrderStatus.RECEIVED, order.createdAt()));
+        timeline.add(new TimelineEntry(OrderStatus.RECEIVED, order.createdAt(), null));
         for (String payload : orders.findEvents(id)) {
             IntegrationEvent event = json.readValue(payload, IntegrationEvent.class);
             OrderStatus next = event.orderStatus();
             if (timeline.getLast().status().canMoveTo(next)) {
-                timeline.add(new TimelineEntry(next, event.occurredAt()));
+                timeline.add(new TimelineEntry(next, event.occurredAt(), event.deliveryFailure()));
             }
         }
         return timeline;

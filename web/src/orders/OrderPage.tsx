@@ -7,7 +7,7 @@ import { Loading } from '../ui/Loading'
 import { showSeconds } from '../ui/time'
 import { StatusLabel } from './StatusLabel'
 import { useOrder, useTimeline } from './orderApi'
-import { STATUS } from './status'
+import { DELIVERY_FAILURE, STATUS } from './status'
 
 interface Props {
   /** The address of the list. */
@@ -83,6 +83,7 @@ function History({ timeline }: { timeline: Timeline }) {
           <span aria-hidden className="absolute top-1.5 -left-[7px] size-3 rounded-full bg-brand" />
           <p className="font-medium">{STATUS[entry.status].label}</p>
           <p className="text-sm text-muted">{STATUS[entry.status].meaning}</p>
+          {entry.reason && <p className="text-sm font-medium text-danger">{DELIVERY_FAILURE[entry.reason]}</p>}
           <time dateTime={entry.at} className="text-sm text-muted">
             {showSeconds(entry.at)}
           </time>

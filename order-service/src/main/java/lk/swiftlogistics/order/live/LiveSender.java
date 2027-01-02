@@ -1,6 +1,7 @@
 package lk.swiftlogistics.order.live;
 
 import jakarta.annotation.PreDestroy;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -57,7 +58,7 @@ class LiveSender {
     @TransactionalEventListener(fallbackExecution = true)
     void orderChanged(OrderChanged change) {
         UUID orderId = change.orderId();
-        ownThread.execute(() -> send(() -> new LiveMessage(LiveMessage.ORDER_CHANGED, orderId, ownerOf(orderId))));
+        ownThread.execute(() -> send(() -> new LiveMessage(LiveMessage.ORDER_CHANGED, orderId, usersOf(orderId))));
     }
 
     @TransactionalEventListener(fallbackExecution = true)
@@ -67,10 +68,11 @@ class LiveSender {
 
     @TransactionalEventListener(fallbackExecution = true)
     void routeChanged(RouteChanged change) {
-        ownThread.execute(() -> send(() -> new LiveMessage(LiveMessage.ROUTE_CHANGED, null, change.driverId())));
+        Set<UUID> driver = change.driverId() == null ? Set.of() : Set.of(change.driverId());
+        ownThread.execute(() -> send(() -> new LiveMessage(LiveMessage.ROUTE_CHANGED, null, driver)));
     }
 
-    /** A Supplier, because the question for the owner can fail too. */
+    /** A Supplier, because the question for the users can fail too. */
     private void send(Supplier<LiveMessage> message) {
         try {
             rabbit.convertAndSend(LiveQueue.EXCHANGE, "", json.writeValueAsBytes(message.get()));
@@ -80,9 +82,17 @@ class LiveSender {
         }
     }
 
-    private UUID ownerOf(UUID orderId) {
-        return jdbc.sql("SELECT owner_id FROM client_order WHERE id = :id").param("id", orderId)
-                .query(UUID.class).single();
+    /** The client who sent the order, and the driver who has it on the route. */
+    private Set<UUID> usersOf(UUID orderId) {
+        return jdbc.sql("""
+                        SELECT owner_id FROM client_order WHERE id = :id
+                        UNION
+                        SELECT driver_id FROM route JOIN route_stop ON route_stop.route_id = route.id
+                        WHERE order_id = :id
+                        """)
+                .param("id", orderId)
+                .query(UUID.class)
+                .set();
     }
 
     /** Writes one line when a problem starts and one line when it ends. */

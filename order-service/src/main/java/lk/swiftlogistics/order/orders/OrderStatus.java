@@ -13,11 +13,22 @@ public enum OrderStatus {
     READY,
     /** It is on the vehicle. */
     OUT_FOR_DELIVERY,
-    /** One system refused the order, and it is cancelled everywhere. This is the last value, so it is final. */
+    /** The recipient has it. */
+    DELIVERED,
+    /** The driver was there, but could not deliver it. */
+    DELIVERY_FAILED,
+    /** One system refused the order, and it is cancelled everywhere. */
     REJECTED;
 
-    /** An order only moves forward. Events can arrive in the wrong order, and an old one must not move it back. */
+    private boolean isFinal() {
+        return this == DELIVERED || this == DELIVERY_FAILED || this == REJECTED;
+    }
+
+    /**
+     * An order only moves forward, and a final status never changes.
+     * Events can arrive in the wrong order, and an old one must not move the order back.
+     */
     boolean canMoveTo(OrderStatus next) {
-        return next.compareTo(this) > 0;
+        return !isFinal() && next.compareTo(this) > 0;
     }
 }
