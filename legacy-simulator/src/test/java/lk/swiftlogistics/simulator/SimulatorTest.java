@@ -11,7 +11,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"wms.port=0", "wms.ready-after=500ms", "ros.api-key=test-key"})
+        properties = {"wms.port=0", "wms.ready-after=500ms", "ros.api-key=test-key", "simulator.slow-for=1s"})
 @AutoConfigureMockMvc
 public @interface SimulatorTest {
 }

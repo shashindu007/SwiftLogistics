@@ -109,9 +109,10 @@ You need Java and Docker.
    docker compose up -d --wait
    ```
 
-3. Start each service in its own terminal:
+3. Start each program in its own terminal. `legacy-simulator` plays the CMS, the WMS and the ROS:
 
    ```bash
+   ./mvnw -pl legacy-simulator spring-boot:run
    ./mvnw -pl integration-service spring-boot:run
    ./mvnw -pl order-service spring-boot:run
    ```

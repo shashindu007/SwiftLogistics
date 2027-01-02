@@ -4,6 +4,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import lk.swiftlogistics.simulator.control.ActiveOrders;
+import lk.swiftlogistics.simulator.control.FailureMode;
+import lk.swiftlogistics.simulator.control.LegacySystem;
+import lk.swiftlogistics.simulator.control.Switches;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -14,16 +18,25 @@ import org.springframework.stereotype.Component;
  * Everything is in memory, so a restart deletes it. The methods are synchronized: one request at a time.
  */
 @Component
-class RosStops {
+class RosStops implements ActiveOrders {
 
     private static final Logger log = LoggerFactory.getLogger(RosStops.class);
 
     private final Map<String, Stop> byKey = new HashMap<>();
     private final Map<String, Stop> byId = new HashMap<>();
+    private final Switches switches;
     private int lastNumber = 300;
+
+    RosStops(Switches switches) {
+        this.switches = switches;
+    }
 
     /** The same key gives the same stop. So a request can be sent again when its answer was lost. */
     synchronized Stop add(String key, Stop.Content content) {
+        if (switches.is(LegacySystem.ROS, FailureMode.REFUSE)) {
+            throw new RosRefusedException(HttpStatus.UNPROCESSABLE_CONTENT, "NOT_ACCEPTED",
+                    "No vehicle can drive to this address");
+        }
         Stop known = byKey.get(key);
         if (known != null) {
             if (!known.content().equals(content)) {
@@ -60,6 +73,16 @@ class RosStops {
 
     synchronized List<Stop> getAll(List<String> stopIds) {
         return stopIds.stream().distinct().map(this::get).toList();
+    }
+
+    @Override
+    public LegacySystem system() {
+        return LegacySystem.ROS;
+    }
+
+    @Override
+    public synchronized List<String> activeOrderNumbers() {
+        return byId.values().stream().map(stop -> stop.content().orderNumber()).toList();
     }
 
     private Stop get(String stopId) {

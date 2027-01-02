@@ -20,6 +20,8 @@ record OrderReceived(
         String note) {
 
     static final String TYPE = "order.received";
+    /** The events of one order are counted, and this is always the first one. */
+    static final int SEQUENCE = 1;
 
     static OrderReceived from(Order order, UUID clientId) {
         return new OrderReceived(order.orderNumber(), clientId, order.product(), order.quantity(), order.weightGrams(),

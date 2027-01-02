@@ -52,7 +52,7 @@ The WMS closes a connection when it hears nothing for 60 seconds. So send a `PIN
 | `ERROR` | `id`, `reason` | The WMS has a problem. The same question can work later |
 | `EVENT` | `seq`, `package`, `order`, `status` | A package changed. `seq` always grows |
 
-Codes of `REFUSED`: `INVALID_MESSAGE`, `KEY_USED_FOR_ANOTHER_PACKAGE`, `ORDER_ALREADY_REGISTERED`, `UNKNOWN_PACKAGE`.
+Codes of `REFUSED`: `INVALID_MESSAGE`, `KEY_USED_FOR_ANOTHER_PACKAGE`, `ORDER_ALREADY_REGISTERED`, `UNKNOWN_PACKAGE`, `NOT_ACCEPTED` (the warehouse does not want this package).
 
 Status of a package: `REGISTERED`, `READY` (packed), `LOADED` (on the vehicle), `CANCELLED`. Only `READY` and `LOADED` are sent as events.
 

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "saga.retry.requested, version 1",
+  "description": "An operator wants to continue an order that needs attention. Sent by order-service to the exchange swift.events with the routing key saga.retry.requested. The same event can arrive more than once, always with the same eventId. A reader must do nothing when the order does not need attention any more, and it must ignore fields that it does not know.",
+  "type": "object",
+  "required": ["eventId", "type", "version", "occurredAt", "orderId", "sequence", "data"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "type": { "const": "saga.retry.requested" },
+    "version": { "const": 1 },
+    "occurredAt": { "type": "string", "format": "date-time", "description": "UTC" },
+    "orderId": { "type": "string", "format": "uuid" },
+    "sequence": { "type": "integer", "minimum": 2, "description": "The number of the saga.step.changed event with NEEDS_ATTENTION that the operator answers. It is not a new number." },
+    "data": {
+      "type": "object",
+      "required": ["orderNumber"],
+      "properties": {
+        "orderNumber": { "type": "string", "pattern": "^ORD-[0-9]+$" }
+      }
+    }
+  }
+}

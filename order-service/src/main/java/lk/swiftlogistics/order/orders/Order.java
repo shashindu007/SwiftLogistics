@@ -16,5 +16,6 @@ public record Order(
         Priority priority,
         String note,
         OrderStatus status,
+        String rejectionReason,
         Instant createdAt) {
 }

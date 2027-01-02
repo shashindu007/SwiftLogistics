@@ -10,7 +10,7 @@ One order must reach three systems: the CMS, the WMS and the ROS. No transaction
 
 - **Each step is saved.** After a crash, the work continues with the first step that is not done.
 - **Each request has a key**, for example `ORD-1042-WMS`. The same key always gives the same reference. So a request can be sent again when its answer was lost.
-- **A saga is reserved for 30 seconds.** Two copies of the service never work on the same saga. When one copy crashes, another copy takes its sagas after this time.
+- **A saga is reserved for 30 seconds, and again for each step.** Two copies of the service never work on the same saga. When one copy crashes, another copy takes its sagas after this time.
 - **No database transaction is open while another system works.** A slow system would otherwise block our database.
 - **Every step is a class with the same interface**, `SagaStep`. The runner does not know which system is behind it.
 
@@ -25,4 +25,5 @@ One order must reach three systems: the CMS, the WMS and the ROS. No transaction
 - The tables `saga` and `saga_step` show the state of every order, with the number of attempts and the last error.
 - `integration-service` can run in more than one copy.
 - An order is confirmed only after all three systems have it. Before that, some systems already know the order and others do not.
+- The warehouse can pack a package before the order is confirmed. `integration-service` saves this, but tells `order-service` only after the confirmation. So a client never sees `READY` and later `REJECTED`.
 - The steps of one order run one after the other. This is slower than all at once, but easier to undo.

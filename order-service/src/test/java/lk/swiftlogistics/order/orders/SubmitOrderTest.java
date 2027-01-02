@@ -11,11 +11,13 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.regex.Matcher;
 import lk.swiftlogistics.order.IntegrationTest;
 import lk.swiftlogistics.order.TestUsers;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -116,7 +118,7 @@ class SubmitOrderTest {
         Cookie client = users.newClient();
         String key = newKey();
         // PostgreSQL cannot save a zero character. The key is saved first, so it must be undone too.
-        String brokenOrder = ORDER.replace("Tea set", "Tea \\u0000 set");
+        String brokenOrder = ORDER.replace("\"priority\"", "\"note\": \"\\u0000\", \"priority\"");
 
         assertThat(submit(client, key, brokenOrder)).hasStatus(HttpStatus.BAD_REQUEST);
         assertThat(submit(client, key, ORDER)).hasStatus(HttpStatus.ACCEPTED);
@@ -148,6 +150,25 @@ class SubmitOrderTest {
 
         assertThat(submit(users.newClient(), newKey(), body)).hasStatus(HttpStatus.BAD_REQUEST)
                 .bodyJson().extractingPath("$.errors[0].field").isEqualTo(field);
+    }
+
+    /** Such an order could never reach the CMS, because the CMS works with XML. */
+    @ParameterizedTest
+    @ValueSource(strings = {"product", "recipientName", "address"})
+    void aCharacterThatXmlCannotCarryIsRefused(String field) {
+        for (String character : List.of("\\u0001", "\\u001b", "\\uffff", "\\ud800")) {
+            String body = ORDER.replaceFirst("\"" + field + "\": \"", "$0" + Matcher.quoteReplacement(character));
+
+            assertThat(submit(users.newClient(), newKey(), body)).as(character).hasStatus(HttpStatus.BAD_REQUEST)
+                    .bodyJson().extractingPath("$.errors[0].field").isEqualTo(field);
+        }
+    }
+
+    @Test
+    void lineBreaksSinhalaAndEmojiAreAllowed() {
+        String body = ORDER.replace("12 Galle Road, Colombo 03", "12 ගාලු පාර\\n\\tColombo 03 🎁 <&>");
+
+        assertThat(submit(users.newClient(), newKey(), body)).hasStatus(HttpStatus.ACCEPTED);
     }
 
     @Test

@@ -57,6 +57,20 @@ public class SimulatorProcess implements AutoCloseable {
                 .retrieve().toBodilessEntity();
     }
 
+    /** Breaks or repairs one system, for example WMS and DOWN. */
+    public void turn(String system, String mode) {
+        RestClient.create("http://localhost:" + httpPort)
+                .put().uri("/simulator/switches/{system}/{mode}", system, mode)
+                .retrieve().toBodilessEntity();
+    }
+
+    /** The answer of the ROS: a JSON list with one stop, or an empty list. */
+    public String stopsOf(String orderNumber) {
+        return RestClient.create("http://localhost:" + httpPort)
+                .get().uri("/ros/v1/stops?orderNumber={number}", orderNumber).header("X-Api-Key", API_KEY)
+                .retrieve().body(String.class);
+    }
+
     @Override
     public void close() {
         stop();

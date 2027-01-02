@@ -33,7 +33,7 @@ class OrderService {
         Optional<UUID> newOrderId = orders.saveKey(ownerId, idempotencyKey, requestHash);
         if (newOrderId.isPresent()) {
             Order order = orders.insert(newOrderId.get(), ownerId, request);
-            outbox.add(OrderReceived.TYPE, order.id(), OrderReceived.from(order, ownerId));
+            outbox.add(OrderReceived.TYPE, order.id(), OrderReceived.SEQUENCE, OrderReceived.from(order, ownerId));
             return order;
         }
 

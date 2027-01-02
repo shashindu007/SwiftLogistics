@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.UUID;
 import lk.swiftlogistics.integration.IntegrationTest;
 import lk.swiftlogistics.integration.SilentServer;
+import lk.swiftlogistics.integration.SimulatorProcess;
 import lk.swiftlogistics.integration.saga.DeliveryOrder;
 import lk.swiftlogistics.integration.saga.StepRefusedException;
 import org.junit.jupiter.api.Test;
@@ -19,6 +20,23 @@ class RosAdapterTest {
 
     @Autowired
     RestClient.Builder builder;
+
+    @Autowired
+    RosAdapter ros;
+    @Autowired
+    SimulatorProcess simulator;
+
+    @Test
+    void undoRemovesTheStopFromTheRos() {
+        DeliveryOrder order = new DeliveryOrder(UUID.randomUUID(), "ORD-60002", UUID.randomUUID(), "Tea set", 2, 1200,
+                "Nimal Perera", "12 Galle Road", 6.9101, 79.8508);
+        String stopId = ros.execute(order);
+        assertThat(simulator.stopsOf("ORD-60002")).contains(stopId);
+
+        ros.undo(order);
+
+        assertThat(simulator.stopsOf("ORD-60002")).isEqualTo("[]");
+    }
 
     @Test
     void aSystemThatHangsIsATemporaryErrorAfterAShortTime() throws Exception {

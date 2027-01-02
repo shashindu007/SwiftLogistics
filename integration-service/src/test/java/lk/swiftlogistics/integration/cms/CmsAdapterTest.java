@@ -12,13 +12,36 @@ import lk.swiftlogistics.integration.saga.DeliveryOrder;
 import lk.swiftlogistics.integration.saga.StepRefusedException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.webservices.client.WebServiceTemplateBuilder;
+import org.springframework.http.MediaType;
+import org.springframework.web.client.RestClient;
 
 @IntegrationTest
 class CmsAdapterTest {
 
     @Autowired
     WebServiceTemplateBuilder builder;
+
+    @Autowired
+    CmsAdapter cms;
+    @Value("${cms.url}")
+    String url;
+
+    @Test
+    void undoCancelsTheOrderInTheCms() {
+        DeliveryOrder order = new DeliveryOrder(UUID.randomUUID(), "ORD-60001", UUID.randomUUID(), "Tea set", 2, 1200,
+                "Nimal Perera", "12 Galle Road", 6.9101, 79.8508);
+        cms.execute(order);
+
+        cms.undo(order);
+
+        assertThat(RestClient.create().post().uri(url).contentType(MediaType.TEXT_XML).body("""
+                <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>
+                  <GetOrderRequest xmlns="http://swiftlogistics.lk/cms/v1"><orderNumber>ORD-60001</orderNumber></GetOrderRequest>
+                </s:Body></s:Envelope>
+                """).retrieve().body(String.class)).contains("CANCELLED");
+    }
 
     @Test
     void aSystemThatHangsIsATemporaryErrorAfterAShortTime() throws Exception {

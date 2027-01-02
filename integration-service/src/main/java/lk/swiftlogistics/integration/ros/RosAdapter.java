@@ -1,5 +1,7 @@
 package lk.swiftlogistics.integration.ros;
 
+import java.util.Arrays;
+import java.util.Optional;
 import lk.swiftlogistics.integration.saga.DeliveryOrder;
 import lk.swiftlogistics.integration.saga.SagaStep;
 import lk.swiftlogistics.integration.saga.StepRefusedException;
@@ -51,5 +53,19 @@ class RosAdapter implements SagaStep {
             // Only these three say that the order is wrong. A 401, for example, is a mistake in our settings.
             throw new StepRefusedException(refused.getResponseBodyAs(ProblemDetail.class).getDetail());
         }
+    }
+
+    @Override
+    public void undo(DeliveryOrder order) {
+        find(order.orderNumber()).ifPresent(
+                stopId -> ros.delete().uri("/v1/stops/{stopId}", stopId).retrieve().toBodilessEntity());
+    }
+
+    /** The ROS answers with one stop, or with an empty list when it does not know the order. */
+    @Override
+    public Optional<String> find(String orderNumber) {
+        Stop[] stops = ros.get().uri("/v1/stops?orderNumber={orderNumber}", orderNumber)
+                .retrieve().body(Stop[].class);
+        return Arrays.stream(stops).map(Stop::stopId).findFirst();
     }
 }

@@ -6,6 +6,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import lk.swiftlogistics.simulator.control.ActiveOrders;
+import lk.swiftlogistics.simulator.control.FailureMode;
+import lk.swiftlogistics.simulator.control.LegacySystem;
+import lk.swiftlogistics.simulator.control.Switches;
 import lk.swiftlogistics.simulator.wms.WmsPackage.Status;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,7 +20,7 @@ import org.springframework.stereotype.Component;
  * Everything is in memory, so a restart deletes it. The methods are synchronized: one request at a time.
  */
 @Component
-class WmsPackages {
+class WmsPackages implements ActiveOrders {
 
     private static final Logger log = LoggerFactory.getLogger(WmsPackages.class);
 
@@ -25,12 +29,20 @@ class WmsPackages {
     private final Map<String, String> numberByOrder = new HashMap<>();
     private final List<WmsEvent> events = new ArrayList<>();
     private final List<Consumer<WmsEvent>> listeners = new ArrayList<>();
+    private final Switches switches;
     private int lastNumber = 88000;
     /** Starts with the time, so it is also higher after a restart. Clients ask for "all events after this number". */
     private long lastSeq = System.currentTimeMillis();
 
+    WmsPackages(Switches switches) {
+        this.switches = switches;
+    }
+
     /** The same key gives the same package. So a request can be sent again when its answer was lost. */
     synchronized WmsPackage register(String key, String order, int weightGrams) {
+        if (switches.is(LegacySystem.WMS, FailureMode.REFUSE)) {
+            throw new WmsRefusedException("NOT_ACCEPTED", "The warehouse does not store this product");
+        }
         String knownNumber = numberByKey.get(key);
         if (knownNumber != null) {
             return samePackage(byNumber.get(knownNumber), order, weightGrams);
@@ -57,6 +69,19 @@ class WmsPackages {
 
     synchronized WmsPackage find(String order) {
         return known(byNumber.get(numberByOrder.get(order)), order);
+    }
+
+    @Override
+    public LegacySystem system() {
+        return LegacySystem.WMS;
+    }
+
+    @Override
+    public synchronized List<String> activeOrderNumbers() {
+        return byNumber.values().stream()
+                .filter(each -> each.status() != Status.CANCELLED)
+                .map(WmsPackage::order)
+                .toList();
     }
 
     /** The warehouse workers pack every package that has waited long enough. */

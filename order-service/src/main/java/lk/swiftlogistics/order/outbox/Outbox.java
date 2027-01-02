@@ -12,8 +12,6 @@ import tools.jackson.databind.json.JsonMapper;
 public class Outbox {
 
     private static final int VERSION = 1;
-    /** This service sends only one event for each order, so it is always the first one. */
-    private static final int SEQUENCE = 1;
 
     private final OutboxRepository events;
     private final JsonMapper json;
@@ -25,11 +23,11 @@ public class Outbox {
 
     /**
      * MANDATORY means: the caller must already have a transaction. So the event is saved together with
-     * the order, or not at all. A call without a transaction is a mistake and fails at once.
+     * the change that it reports, or not at all. A call without a transaction is a mistake and fails at once.
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void add(String type, UUID orderId, Object data) {
-        Event event = new Event(UUID.randomUUID(), type, VERSION, Instant.now(), orderId, SEQUENCE, data);
+    public void add(String type, UUID orderId, int sequence, Object data) {
+        Event event = new Event(UUID.randomUUID(), type, VERSION, Instant.now(), orderId, sequence, data);
         events.insert(event.eventId(), orderId, type, json.writeValueAsString(event));
     }
 }

@@ -4,6 +4,6 @@ package lk.swiftlogistics.integration.saga;
 public class StepRefusedException extends RuntimeException {
 
     public StepRefusedException(String reason) {
-        super(reason);
+        super(reason == null ? "No reason was given" : reason);
     }
 }

@@ -1,12 +1,14 @@
 package lk.swiftlogistics.simulator.wms;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.net.Socket;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -14,6 +16,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import lk.swiftlogistics.simulator.SimulatorTest;
+import lk.swiftlogistics.simulator.control.FailureMode;
+import lk.swiftlogistics.simulator.control.LegacySystem;
+import lk.swiftlogistics.simulator.control.Switches;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -31,6 +37,13 @@ class WmsServerTest {
     WmsServer server;
     @Autowired
     MockMvcTester mvc;
+    @Autowired
+    Switches switches;
+
+    @AfterEach
+    void repair() {
+        switches.set(LegacySystem.WMS, FailureMode.NORMAL);
+    }
 
     @Test
     void aPackageIsRegisteredAndCanBeFound() throws IOException {
@@ -45,6 +58,21 @@ class WmsServerTest {
             assertThat(found.get("package")).isEqualTo(registered.get("package"));
             assertThat(found.get("status")).isIn("REGISTERED", "READY");
         }
+    }
+
+    @Test
+    void theComparisonSeesOnlyActivePackagesAlsoWhileTheWmsIsDown() throws IOException {
+        String active = newOrder();
+        String cancelled = newOrder();
+        try (Client client = new Client(NO_OLD_EVENTS)) {
+            client.ask(register(active, active + "-WMS", 1200));
+            String number = client.ask(register(cancelled, cancelled + "-WMS", 1200)).get("package");
+            client.ask(WmsMessage.of("CANCEL").with("package", number));
+        }
+        switches.set(LegacySystem.WMS, FailureMode.DOWN);
+
+        assertThat(mvc.get().uri("/simulator/orders/WMS")).hasStatusOk().bodyJson().extractingPath("$").asArray()
+                .containsOnlyOnce(active).doesNotContain(cancelled);
     }
 
     // ---- the same request more than once
@@ -157,6 +185,65 @@ class WmsServerTest {
         }
     }
 
+    // ---- switches
+
+    @Test
+    void aWmsThatIsDownClosesEveryConnectionAndAcceptsNoNewOne() throws IOException {
+        int port = server.port();
+        try (Client client = new Client(NO_OLD_EVENTS)) {
+            switches.set(LegacySystem.WMS, FailureMode.DOWN);
+
+            assertThatThrownBy(() -> client.ask(WmsMessage.of("PING"))).isInstanceOfAny(
+                    IOException.class, NoSuchElementException.class);
+            assertThatThrownBy(() -> new Socket("localhost", port).close()).isInstanceOf(IOException.class);
+        }
+
+        switches.set(LegacySystem.WMS, FailureMode.NORMAL);
+        try (Client client = new Client(NO_OLD_EVENTS)) {
+            assertThat(client.ask(WmsMessage.of("PING")).type()).isEqualTo("PONG");
+        }
+    }
+
+    @Test
+    void aSlowWmsStillAnswersAPingAtOnce() throws IOException {
+        try (Client client = new Client(NO_OLD_EVENTS)) {
+            switches.set(LegacySystem.WMS, FailureMode.SLOW);
+            String order = newOrder();
+
+            client.writer.write(register(order, order + "-WMS", 1200).with("id", "slow"));
+
+            assertThat(client.ask(WmsMessage.of("PING")).type()).isEqualTo("PONG");
+            assertThat(client.nextAnswer().get("id")).isEqualTo("slow");
+        }
+    }
+
+    @Test
+    void aWmsThatRefusesSaysNoOnlyToNewPackages() throws IOException {
+        try (Client client = new Client(NO_OLD_EVENTS)) {
+            String known = newOrder();
+            String number = client.ask(register(known, known + "-WMS", 1200)).get("package");
+            switches.set(LegacySystem.WMS, FailureMode.REFUSE);
+
+            assertRefused(client.ask(register(newOrder(), "key", 1200)), "NOT_ACCEPTED");
+            assertThat(client.ask(WmsMessage.of("CANCEL").with("package", number)).type()).isEqualTo("OK");
+        }
+    }
+
+    @Test
+    void whenTheAnswerIsLostThePackageIsStillRegistered() throws IOException {
+        String order = newOrder();
+        switches.set(LegacySystem.WMS, FailureMode.LOSE_ANSWER);
+        try (Client client = new Client(NO_OLD_EVENTS)) {
+            assertThatThrownBy(() -> client.ask(register(order, order + "-WMS", 1200))).isInstanceOfAny(
+                    IOException.class, NoSuchElementException.class);
+        }
+
+        switches.set(LegacySystem.WMS, FailureMode.NORMAL);
+        try (Client client = new Client(NO_OLD_EVENTS)) {
+            assertThat(client.ask(WmsMessage.of("QUERY").with("order", order)).type()).isEqualTo("OK");
+        }
+    }
+
     // ---- helpers
 
     private String newOrder() {
@@ -190,12 +277,18 @@ class WmsServerTest {
         WmsMessage ask(WmsMessage question) throws IOException {
             String id = String.valueOf(++lastId);
             writer.write(question.with("id", id));
+            WmsMessage answer = nextAnswer();
+            assertThat(answer.get("id")).isEqualTo(id);
+            return answer;
+        }
+
+        /** Events can come at any time, also between a question and its answer. */
+        WmsMessage nextAnswer() throws IOException {
             WmsMessage message = reader.read().orElseThrow();
             while (message.type().equals("EVENT")) {
                 events.add(message);
                 message = reader.read().orElseThrow();
             }
-            assertThat(message.get("id")).isEqualTo(id);
             return message;
         }
 

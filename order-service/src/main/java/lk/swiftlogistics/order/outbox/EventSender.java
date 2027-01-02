@@ -8,6 +8,9 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.amqp.AmqpException;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageBuilder;
 import org.springframework.amqp.core.MessageProperties;
@@ -15,9 +18,13 @@ import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.stereotype.Component;
 
-/** Sends events to RabbitMQ and finds out which of them really arrived in a queue. */
+/** Sends messages to RabbitMQ and finds out which of them really arrived in a queue. */
 @Component
-class EventSender {
+public class EventSender {
+
+    private static final Logger log = LoggerFactory.getLogger(EventSender.class);
+    /** This exchange always exists. Its routing key is the name of a queue. */
+    private static final String DIRECTLY_TO_A_QUEUE = "";
 
     private static final int CONFIRM_SECONDS = 5;
     private static final CorrelationData.Confirm NO_ANSWER = new CorrelationData.Confirm(false, "no answer");
@@ -38,6 +45,19 @@ class EventSender {
         }
         waitForAll(answers.values());
         return answers.keySet().stream().filter(eventId -> arrived(answers.get(eventId))).toList();
+    }
+
+    /** Only for one queue, so no other reader gets the message. Returns false when it did not arrive there. */
+    public boolean sendToQueue(String queue, byte[] content) {
+        CorrelationData answer = new CorrelationData();
+        try {
+            rabbit.send(DIRECTLY_TO_A_QUEUE, queue, MessageBuilder.withBody(content).build(), answer);
+        } catch (AmqpException exception) {
+            log.warn("A message did not reach the queue {}: {}", queue, exception.getMessage());
+            return false;
+        }
+        waitForAll(List.of(answer));
+        return arrived(answer);
     }
 
     private CorrelationData send(OutboxRepository.WaitingEvent event) {
